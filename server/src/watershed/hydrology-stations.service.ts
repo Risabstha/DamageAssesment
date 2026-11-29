@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
-const STATION_IDS = [5047, 5080, 260, 262] as const;
+const STATION_IDS = [5047, 5080, 260, 262, 85] as const;
 const REFRESH_INTERVAL = 10 * 60 * 1000;
 const CSV_COLUMNS = ['id', 'station_name', 'river_name', 'latitude', 'longitude', 'elevation', 'point_value', 'point_observed_at', 'district', 'description', 'fetched_at'] as const;
 
@@ -134,6 +134,7 @@ export class HydrologyStationsService implements OnModuleInit, OnModuleDestroy {
         return station ? [station] : [];
       }),
       failed_station_ids: this.failures,
+      expected_station_count: STATION_IDS.length,
     };
   }
 
