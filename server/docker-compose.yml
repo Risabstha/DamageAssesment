@@ -1,0 +1,44 @@
+services:
+  nest-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dependencies
+    container_name: damage-assessment
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: pnpm run start:dev
+    depends_on:
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      PORT: "3000"
+      DB_HOST: "${DOCKER_DB_HOST:-host.docker.internal}"
+      REDIS_HOST: "${DOCKER_REDIS_HOST:-redis}"
+      REDIS_PORT: "${DOCKER_REDIS_PORT:-6379}"
+      CHOKIDAR_USEPOLLING: "true"
+
+
+      # docker compose up --build 
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+    command:
+      - sh
+      - -c
+      - 'if [ -n "$$REDIS_PASSWORD" ]; then exec redis-server --requirepass "$$REDIS_PASSWORD"; else exec redis-server; fi'
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 10

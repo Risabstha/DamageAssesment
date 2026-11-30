@@ -1,99 +1,201 @@
-import { BadRequestException, Injectable, OnModuleDestroy, UnauthorizedException } from '@nestjs/common';
-import { randomBytes, scryptSync, createHash, timingSafeEqual } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  HttpException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { OnApplicationBootstrap } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
 import type { Request, Response } from 'express';
+import { AuthRepository } from './auth.repository.js';
+import { AUTH_CONFIG } from './auth.config.js';
+import type { AuthConfig } from './auth.config.js';
+import { SessionService } from './session.service.js';
+import type { AuthUser } from './session.service.js';
+import { PasswordService } from './password.service.js';
+import { normalizeEmail, validatePassword } from './auth.validation.js';
+import { accountLoginAttemptLimit, RateLimitService } from '../common/middleware/rateLimit.middleware.js';
+import type { LockStatus } from '../common/middleware/rateLimit.middleware.js';
 
-type User = { id: number; username: string; salt: string; password_hash: string };
+export type { AuthUser } from './session.service.js';
 
 @Injectable()
-export class AuthService implements OnModuleDestroy {
-  readonly db: DatabaseSync;
+export class AuthService implements OnApplicationBootstrap {
+  constructor(
+    private readonly authRepository: AuthRepository,
+    @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
+    private readonly sessionService: SessionService,
+    private readonly passwords: PasswordService,
+    private readonly rates: RateLimitService,
+  ) {}
 
-  constructor() {
-    const path = process.env.WATERSHED_DB_PATH === ':memory:' ? ':memory:' : resolve(process.env.WATERSHED_DB_PATH || 'data/watershed.sqlite');
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-    this.db = new DatabaseSync(path);
-    this.db.exec(`PRAGMA foreign_keys = ON;
-      CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE,
-        salt TEXT NOT NULL, password_hash TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS sessions (
-        token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        expires_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS reports (
-        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        name TEXT NOT NULL, geometry TEXT NOT NULL, results TEXT NOT NULL,
-        area_km2 REAL NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now'))
-      );`);
+  async onApplicationBootstrap(): Promise<void> {
+    const { username, password } = this.bootstrapCredentials(
+      this.config.superadmin,
+    );
+    const email = normalizeEmail(this.config.superadmin.email);
+    await this.authRepository.ensureSuperadmin({
+      username,
+      email,
+      ...await this.passwords.createHash(password),
+    });
   }
 
-  onModuleDestroy() { this.db.close(); }
-
-  private credentials(body: unknown) {
-    if (!body || typeof body !== 'object' || !('username' in body) || !('password' in body)
-      || typeof body.username !== 'string' || typeof body.password !== 'string'
-      || !/^[a-zA-Z0-9_.-]{3,64}$/.test(body.username)
-      || body.password.length < 8 || body.password.length > 256) {
-      throw new BadRequestException('Username must be 3–64 letters, numbers, dots, underscores or hyphens; password must be 8–256 characters.');
+  private bootstrapCredentials(body: unknown) {
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      !('username' in body) ||
+      !('password' in body) ||
+      typeof body.username !== 'string' ||
+      typeof body.password !== 'string' ||
+      !/^[a-zA-Z0-9_.-]{3,64}$/.test(body.username) ||
+      body.password.length < 8 ||
+      body.password.length > 256
+    ) {
+      throw new BadRequestException(
+        'Username must be 3-64 letters, numbers, dots, underscores or hyphens; password must be 8-256 characters.',
+      );
     }
     return { username: body.username, password: body.password };
   }
 
-  register(body: unknown, res: Response) {
-    const { username, password } = this.credentials(body);
-    if (this.db.prepare('SELECT id FROM users WHERE username = ?').get(username))
-      throw new BadRequestException('Username is already in use.');
-    const salt = randomBytes(16).toString('hex');
-    const hash = scryptSync(password, salt, 64).toString('hex');
-    const result = this.db.prepare('INSERT INTO users (username, salt, password_hash) VALUES (?, ?, ?)').run(username, salt, hash);
-    this.startSession(Number(result.lastInsertRowid), res);
-    return { username };
+  //? Validates and extracts registration credentials from the request body.
+  private registrationCredentials(body: unknown) {
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      !('username' in body) ||
+      typeof body.username !== 'string' ||
+      !body.username.trim() ||
+      !('email' in body) ||
+      typeof body.email !== 'string' ||
+      !body.email.trim() ||
+      !('password' in body) ||
+      typeof body.password !== 'string' ||
+      !body.password.trim() ||
+      !('confirmPassword' in body) ||
+      typeof body.confirmPassword !== 'string' ||
+      !body.confirmPassword.trim()
+    ) {
+      throw new BadRequestException(
+        'All fields are required (username, email, password, confirmPassword).',
+      );
+    }
+    const username = body.username.trim();
+    if (username.length < 3 || username.length > 50) {
+      throw new BadRequestException(
+        'Username must be between 3 and 50 characters.',
+      );
+    }
+    if (!/^[a-zA-Z0-9_ ]+$/.test(username)) {
+      throw new BadRequestException(
+        'Username can only contain letters, numbers, underscores and spaces.',
+      );
+    }
+    const email = normalizeEmail(body.email);
+    const { password, confirmPassword } = body;
+    validatePassword(password, confirmPassword);
+    return { username, email, password };
   }
 
-  login(body: unknown, res: Response) {
-    const { username, password } = this.credentials(body);
-    const user = this.db.prepare('SELECT * FROM users WHERE username = ?').get(username) as User | undefined;
-    if (!user || !timingSafeEqual(scryptSync(password, user.salt, 64), Buffer.from(user.password_hash, 'hex')))
-      throw new UnauthorizedException('Invalid username or password.');
-    this.startSession(user.id, res);
-    return { username };
+  private loginCredentials(body: unknown) {
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      !('email' in body) ||
+      typeof body.email !== 'string' ||
+      !body.email.trim()
+    ) {
+      throw new BadRequestException('Email cannot be empty.');
+    }
+    if (
+      !('password' in body) ||
+      typeof body.password !== 'string' ||
+      !body.password.trim()
+    ) {
+      throw new BadRequestException('Password cannot be empty.');
+    }
+    if (body.password.length > 256) {
+      throw new BadRequestException('Password must be at most 256 characters.');
+    }
+    return { email: normalizeEmail(body.email), password: body.password };
   }
 
-  private startSession(userId: number, res: Response) {
-    const token = randomBytes(32).toString('hex');
-    const expires = Date.now() + 7 * 24 * 60 * 60 * 1000;
-    this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
-    this.db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(this.hashToken(token), userId, expires);
-    res.cookie('watershed_session', token, { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', path: '/', expires: new Date(expires) });
+
+  //? Registers new user (phase 1)
+  async register(body: unknown, res: Response) {
+    const { username, email, password } = this.registrationCredentials(body);
+    try {
+      return await this.sessionService.createForNewUser(
+        { username, email, ...await this.passwords.createHash(password) },
+        res,
+      );
+    } catch (error: unknown) {
+      if (
+        error instanceof QueryFailedError &&
+        error.driverError &&
+        typeof error.driverError === 'object' &&
+        'code' in error.driverError &&
+        error.driverError.code === '23505' &&
+        'constraint' in error.driverError
+      ) {
+        if (error.driverError.constraint === 'users_email_key') {
+          throw new ConflictException('Email is already in use.');            //* It throws a 409 Conflict if the email is taken.
+        }
+      }
+      throw error;
+    }
   }
 
-  private hashToken(token: string) { return createHash('sha256').update(token).digest('hex'); }
-
-  private token(req: Request) {
-    return req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('watershed_session='))?.slice('watershed_session='.length);
+  async login(body: unknown, res: Response) {
+    const { email, password } = this.loginCredentials(body);
+    const account = this.rates.accountRateLimiter;
+    this.requireAccountUnlocked(await account.isAccountLocked(email));
+    const user = await this.authRepository.findUserByEmail(email);
+    if (
+      !user ||
+      !await this.passwords.matches(password, user)
+    ) {
+      const failure = await account.recordFailedAttempt(email);
+      this.requireAccountUnlocked(failure);
+      throw new UnauthorizedException({
+        statusCode: 401,
+        message: 'Invalid email or password.',
+        error: 'Unauthorized',
+        remainingAttempts: failure.remainingAttempts,
+      });
+    }
+    this.requireAccountUnlocked(await account.clearFailedAttempts(email));
+    await this.sessionService.createSession(user.id, res, user.password_hash);
+    return { public_id: user.public_id, username: user.username, remainingAttempts: accountLoginAttemptLimit };
   }
 
-  current(req: Request): { id: number; username: string } | null {
-    const token = this.token(req);
-    if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
-    return (this.db.prepare('SELECT users.id, users.username FROM sessions JOIN users ON sessions.user_id = users.id WHERE sessions.token_hash = ? AND sessions.expires_at > ?')
-      .get(this.hashToken(token), Date.now()) as { id: number; username: string } | undefined) ?? null;
+  private requireAccountUnlocked(status: LockStatus): void {
+    if (status.locked) {
+      throw new HttpException({
+        statusCode: 429, success: false,
+        message: 'Account temporarily locked due to too many failed login attempts.',
+        retryAfterSeconds: status.retryAfterSeconds,
+        remainingAttempts: 0,
+      }, 429);
+    }
   }
 
-  requireUser(req: Request) {
-    const user = this.current(req);
+  current(req: Request): Promise<AuthUser | null> {
+    return this.sessionService.validate(req);
+  }
+
+  async requireUser(req: Request): Promise<AuthUser> {
+    const user = await this.current(req);
     if (!user) throw new UnauthorizedException('Please sign in.');
     return user;
   }
 
-  logout(req: Request, res: Response) {
-    const token = this.token(req);
-    if (token) this.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(this.hashToken(token));
-    res.clearCookie('watershed_session', { path: '/' });
+  async logout(req: Request, res: Response) {
+    await this.sessionService.revoke(req, res);
     return { success: true };
   }
 }

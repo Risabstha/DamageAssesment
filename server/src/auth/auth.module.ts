@@ -1,0 +1,44 @@
+import { Module } from '@nestjs/common';
+import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { AuthController } from './auth.controller.js';
+import { AuthService } from './auth.service.js';
+import { AuthGuard } from './guards/auth/auth.guard.js';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { UserEntity } from '../database/entities/user.entity.js';
+import { SessionEntity } from '../database/entities/session.entity.js';
+import { AuthRepository } from './auth.repository.js';
+import { AUTH_CONFIG, authConfig } from './auth.config.js';
+import { SessionService } from './session.service.js';
+import { SessionCleanupService } from './session-cleanup.service.js';
+import { PasswordService } from './password.service.js';
+import { PASSWORD_RESET_CONFIG, passwordResetConfig } from './password-reset.config.js';
+import { PasswordResetService } from './password-reset.service.js';
+import { PasswordResetStore } from './password-reset.store.js';
+import {
+    PasswordResetMailService, PASSWORD_RESET_MAIL_TRANSPORT, passwordResetTransport,
+} from './password-reset-mail.service.js';
+import { RateLimitMiddleware, RateLimitService } from '../common/middleware/rateLimit.middleware.js';
+
+@Module({
+    imports: [TypeOrmModule.forFeature([UserEntity, SessionEntity])],
+    controllers: [AuthController],
+    providers: [
+        AuthService, AuthGuard, AuthRepository, SessionService, SessionCleanupService,
+        PasswordService, PasswordResetService, PasswordResetStore, PasswordResetMailService,
+        RateLimitMiddleware, RateLimitService,
+        { provide: AUTH_CONFIG, useFactory: () => authConfig(process.env) },
+        { provide: PASSWORD_RESET_CONFIG, useFactory: () => passwordResetConfig(process.env) },
+        {
+            provide: PASSWORD_RESET_MAIL_TRANSPORT,
+            useFactory: passwordResetTransport,
+            inject: [PASSWORD_RESET_CONFIG],
+        },
+    ],
+    exports: [AuthService, AuthGuard, SessionService, RateLimitService],
+})
+export class AuthModule implements NestModule {
+    configure(consumer: MiddlewareConsumer): void {
+        consumer.apply(RateLimitMiddleware).forRoutes(AuthController);
+    }
+}
+ 

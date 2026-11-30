@@ -47,14 +47,6 @@ USER node
 EXPOSE 3000
 
 
-CMD ["node", "dist/main.js"]
+CMD ["node", "dist/main.js", "start:dev"]
 
 
-"""
-docker run -it `
-  -p 3000:3000 `
-  -v .:/app `
-  -v /app/node_modules `	
-  --name rockefella-server `		 
- server
-"""

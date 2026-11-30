@@ -1,2 +1,3 @@
 allowBuilds:
+  argon2: true
   gdal-async: true

@@ -1,17 +1,16 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
-import { AuthController } from './auth/auth.controller.js';
-import { AuthService } from './auth/auth.service.js';
-import { AnalysisService } from './watershed/analysis.service.js';
-import { UploadService } from './watershed/upload.service.js';
-import { WatershedController } from './watershed/watershed.controller.js';
-import { RiverStreamsService } from './watershed/river-streams.service.js';
-import { HydrologyStationsService } from './watershed/hydrology-stations.service.js';
+import { WatershedModule } from './watershed/watershed.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { DatabaseModule } from './database/database.module.js';
+import { UserModule } from './user/user.module.js';
+import { ScheduleModule } from '@nestjs/schedule';
+import { StationModule } from './station/station.module.js';
 
 @Module({
-  imports: [],
-  controllers: [AppController, AuthController, WatershedController],
-  providers: [AppService, AuthService, AnalysisService, UploadService, RiverStreamsService, HydrologyStationsService],
+  imports: [ScheduleModule.forRoot(), DatabaseModule, WatershedModule, AuthModule, UserModule, StationModule],
+  controllers: [AppController],
+  providers: [AppService],
 })
 export class AppModule {}

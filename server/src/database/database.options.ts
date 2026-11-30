@@ -1,0 +1,41 @@
+import type { DataSourceOptions } from 'typeorm';
+import { ReportEntity } from './entities/report.entity.js';
+import { SessionEntity } from './entities/session.entity.js';
+import { UserEntity } from './entities/user.entity.js';
+import { RoleEntity } from './entities/role.entity.js';
+import { CreateAccountsAndReports1796011200000 } from './migrations/1796011200000-create-accounts-and-reports.js';
+import { CreateRoles1796012400000 } from './migrations/1796012400000-create-roles.js';
+import { AddPasswordVersion1796016000000 } from './migrations/1796016000000-add-password-version.js';
+import { RemoveUsernameUniqueness1796016600000 } from './migrations/1796016600000-remove-username-uniqueness.js';
+import { RemovePasswordVersion1796017200000 } from './migrations/1796017200000-remove-password-version.js';
+import { AddUserPublicId1796017800000 } from './migrations/1796017800000-add-user-public-id.js';
+
+export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptions, { type: 'postgres' }> {
+  for (const key of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) {
+    if (!env[key]) throw new Error(`Missing PostgreSQL configuration: ${key}.`);
+  }
+  const port = Number(env.DB_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('DB_PORT must be an integer between 1 and 65535.');
+  }
+  return {
+    type: 'postgres',
+    host: env.DB_HOST,
+    port,
+    username: env.DB_USER,
+    password: env.DB_PASSWORD,
+    database: env.DB_NAME,
+    entities: [UserEntity, SessionEntity, ReportEntity, RoleEntity],
+    migrations: [
+      CreateAccountsAndReports1796011200000,
+      CreateRoles1796012400000,
+      AddPasswordVersion1796016000000,
+      RemoveUsernameUniqueness1796016600000,
+      RemovePasswordVersion1796017200000,
+      AddUserPublicId1796017800000,
+    ],
+    migrationsRun: true,
+    synchronize: false,
+    connectTimeoutMS: 5000,
+  };
+}

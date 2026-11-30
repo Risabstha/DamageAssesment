@@ -1,0 +1,21 @@
+import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module.js';
+import { AnalysisService } from './analysis.service.js';
+import { RiverStreamsService } from './river-streams.service.js';
+import { UploadService } from './upload.service.js';
+import { WatershedController } from './watershed.controller.js';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ReportEntity } from '../database/entities/report.entity.js';
+import { ReportsService } from './reports.service.js';
+
+@Module({
+  imports: [AuthModule, TypeOrmModule.forFeature([ReportEntity])],
+  controllers: [WatershedController],
+  providers: [
+    AnalysisService,
+    UploadService,
+    RiverStreamsService,
+    ReportsService,
+  ],
+})
+export class WatershedModule {}
