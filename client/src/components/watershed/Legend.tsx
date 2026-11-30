@@ -1,6 +1,6 @@
-import type { RiverLayerState } from '../utils/riverStreamLayer'
-import type { StationLayerState } from '../utils/hydrologyStationLayer'
-import Button from './Button'
+import type { RiverLayerState } from '../../utils/watershed/riverStreamLayer'
+import type { StationLayerState } from '../stations/hydrologyStationLayer'
+import Button from '../common/Button'
 
 type Props = {
   baseMap: 'osm' | 'satellite'

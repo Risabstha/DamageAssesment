@@ -1,4 +1,4 @@
-import type { HydrologyStation } from "../api/HydrologyStationsApi";
+import type { HydrologyStation } from "../../api/HydrologyStationsApi";
 
 type Props = {
   station: HydrologyStation;
@@ -6,6 +6,8 @@ type Props = {
 };
 
 export default function HydrologyStationDetails({ station, stale }: Props) {
+
+  //? fields is an array of label-value pairs representing the station details to display
   const fields: [string, string][] = [
     ["River", station.river_name ?? "Not provided"],
     [
@@ -13,6 +15,8 @@ export default function HydrologyStationDetails({ station, stale }: Props) {
       station.elevation === null ? "Not provided" : `${station.elevation} m`,
     ],
   ];
+
+  //? if value for elevation is not provided, include point value and observation time if available
   if (station.elevation === null) {
     fields.push([
       "Point value",
@@ -21,11 +25,14 @@ export default function HydrologyStationDetails({ station, stale }: Props) {
     if (station.point_observed_at)
       fields.push(["Point time (DHM)", station.point_observed_at]);
   }
+
+  //? if value is provided, include district, description, and last collected time, and observation time if available
   fields.push(
     ["District", station.district ?? "Not provided"],
     ["Description", station.description ?? "Not provided"],
     ["Last collected", new Date(station.fetched_at).toLocaleString()],
   );
+
   if (stale)
     fields.push([
       "Status",

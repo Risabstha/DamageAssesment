@@ -11,6 +11,14 @@ Open the URL printed by Vite. Its development proxy forwards `/api` to `http://l
 
 The client uses Tailwind CSS through the Vite plugin. Leaflet and Leaflet Draw retain their own stylesheets for map controls and rendering.
 
+The client uses a pnpm patch for Leaflet Draw 1.0.4's area formatter; without it, the rectangle preview can fail. Restart the Vite server after installing or changing the patch.
+
+Enter an optional report name before analysis; signed-in analyses are saved under that name, or as `Report #<id>` if left blank. Existing reports can be renamed in History.
+
+History loads 10 reports per page using `/api/watershed/history/:page/10`. Previous/Next controls change the 1-based page; renaming preserves the page, deleting the final item on a page moves back as needed, and newly saved reports return to page 1.
+
+Use **Preview / print** on the results to review a designed report before opening the browser's print or save-as-PDF dialog. Its land-cover overlay and boundary are shown together on the selected base map, fitted with approximately 1rem padding. The preview includes all wards. Map tiles require an internet connection.
+
 The map's **Map layers** panel offers **OpenStreetMap** (the default) and **Satellite** (Esri World Imagery) base maps. Switching base maps preserves the selected boundary, land-cover overlay, rivers, and hydrology stations. Both base maps require an internet connection.
 
 River streams are off by default and load only when **River Stream** is checked (at zoom level 5 or higher). Panning or zooming refreshes streams only while enabled. Unchecking the layer cancels pending loading and hides the streams.
@@ -29,4 +37,43 @@ Station tooltip and popup content is defined in `src/components/HydrologyStation
 
 Opening a station popup suppresses that station's hover tooltip until the popup is closed. Other stations' hover tooltips appear above open popups.
 
+Station data is loaded from `/api/station/hydrology-stations`; reports, polygon analysis and river buffers continue using `/api/watershed`.
+
 The API client uses the existing session cookie and request-verification header; it does not use the token authentication from the reference project.
+
+**Sign in** and **Create account** open a dark authentication modal. Login uses email/password and shows remaining account attempts and retry delays from the API. Registration signs in immediately; there is no registration OTP step. **Forgot password?** requests a code, accepts six digits (including paste), verifies them, and submits the new password with the one-time reset token. Tokens stay only in component memory and are cleared on close, navigation or reset. Resend waits 150 seconds because an unexpired request is not replaced. Reset authorization lasts five minutes; failed reset submissions require a new code. Successful resets return to sign-in and do not automatically create a session.
+
+Auth responses identify users with a UUID `public_id`, not their internal database ID. Report details expose the owner's UUID as `user_public_id`; report IDs remain numeric.
+
+
+## River stream display:
+When river streams are enabled, the client sends the visible map’s bounding box (viewport), not the drawn polygon.
+
+1. Client sends the viewport
+The map gets its current bounds and sends four coordinates in this order:
+    west,       south,      east,       north
+    longitude,  latitude,   longitude,  latitude
+    
+    for example: GET /api/watershed/river-streams?bbox=85.2,27.6,85.4,27.8
+
+2. Server finds matching streams
+The server reads its river dataset and finds stream geometries that intersect that box. 
+It returns them as a GeoJSON FeatureCollection, including each stream’s geometry, ID, name, and waterway type. The returned stream geometry is not clipped to the box.
+
+3. Client displays them
+Leaflet reads the GeoJSON and draws the streams on the map. When the user moves or zooms the map, the client may request streams for the new viewport; it can also reuse cached data.
+
+
+# LULC, Building footpring , population and wards
+The analysis sends the actual polygon.
+
+When you click Analyze Polygon:
+
+The client sends a POST request to /api/watershed/analyze with the polygon as GeoJSON and the optional report name. A zipped shapefile is sent as FormData instead.
+The server validates the polygon and compares it with its datasets.
+It returns:
+LULC: area and percentage for each land-cover class, plus a map overlay.
+Buildings: number of intersecting footprints, grouped by type.      (only building counts with types like, residential, commercial,etc is sent by server)
+Population: sum of values from intersecting population cells.
+Wards: administrative units intersecting the polygon.
+The building, population-cell, and ward calculations include features that intersect the boundary; they aren’t proportionally reduced when only part of a feature lies inside it.

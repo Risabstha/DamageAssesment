@@ -1,10 +1,10 @@
 import L from "leaflet";
-import { getHydrologyStations } from "../api/HydrologyStationsApi";
+import { getHydrologyStations } from "../../api/HydrologyStationsApi";
 import type {
   HydrologyStation,
   HydrologyStationsResponse,
-} from "../api/HydrologyStationsApi";
-import { errorMessage } from "../api/Api";
+} from "../../api/HydrologyStationsApi";
+import { errorMessage } from "../../api/Api";
 
 export type StationLayerState = {
   enabled: boolean;
@@ -58,7 +58,7 @@ export function createHydrologyStationLayer(
         radius: 10,
         color: "#fff",
         weight: 2,
-        fillColor: "blue",
+        fillColor: "purple",
         fillOpacity: 1,
       });
       const tooltipOptions: L.TooltipOptions = {
@@ -103,10 +103,10 @@ export function createHydrologyStationLayer(
       .then((data) => {
         if (disposed || request.signal.aborted) return;
         render(data);
-        const missing = data.stations.length < 4;
+        const missing = data.stations.length < data.expected_station_count;
         error = data.failed_station_ids.length > 0 || missing;
         message = error
-          ? `Some station data is unavailable or stale (${data.stations.length}/4 available).`
+          ? `Some station data is unavailable or stale (${data.stations.length}/${data.expected_station_count} available).`
           : "";
       })
       .catch((failure: unknown) => {

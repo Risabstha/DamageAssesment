@@ -1,13 +1,51 @@
-import api from './Api'
+import api from "./Api";
+
+export type AuthIdentity = { public_id: string; username: string; remainingAttempts?: number };
+type ResetMessage = { success: true; message: string };
 
 export async function getSession() {
-  return (await api.get<{ username: string | null }>('/auth/me')).data
+  return (await api.get<{ public_id: string | null; username: string | null }>("/auth/me")).data;
 }
 
-export async function authenticate(action: 'login' | 'register', username: string, password: string) {
-  return (await api.post<{ username: string }>(`/auth/${action}`, { username, password })).data
+export async function authenticate(
+  action: "login" | "register",
+  username: string,
+  password: string,
+  email: string,
+  confirmPassword: string,
+) {
+  return (
+    await api.post<AuthIdentity>(
+      `/auth/${action}`,
+      action === "register"
+        ? { username, email, password, confirmPassword }
+        : { email, password },
+    )
+  ).data;
 }
 
 export async function logout() {
-  return (await api.post<{ success: boolean }>('/auth/logout')).data
+  return (await api.post<{ success: boolean }>("/auth/logout")).data;
+}
+
+export async function requestPasswordReset(email: string) {
+  return (await api.post<ResetMessage>("/auth/forgetPassword", { email })).data;
+}
+
+export async function resendPasswordResetOtp(email: string) {
+  return (await api.post<ResetMessage>("/auth/resendOTP", { email })).data;
+}
+
+export async function verifyPasswordResetOtp(email: string, otp: string) {
+  return (await api.post<{ success: true; resetToken: string; expiresIn: number }>(
+    "/auth/verifyOTP", { email, otp },
+  )).data;
+}
+
+export async function resetPassword(
+  email: string, resetToken: string, newPassword: string, confirmPassword: string,
+) {
+  return (await api.post<ResetMessage & { notificationSent: boolean }>(
+    "/auth/resetPassword", { email, resetToken, newPassword, confirmPassword },
+  )).data;
 }

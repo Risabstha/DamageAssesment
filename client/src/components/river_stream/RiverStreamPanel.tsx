@@ -1,8 +1,8 @@
 import { useId, useState } from "react";
-import type { RiverBuffer } from "../api/RiverStreamsApi";
-import type { RiverFeature } from "../utils/riverStreamLayer";
-import Button from "./Button";
-import InputField from "./InputField";
+import type { RiverBuffer } from "../../api/RiverStreamsApi";
+import type { RiverFeature } from "../../utils/watershed/riverStreamLayer";
+import Button from "../common/Button";
+import InputField from "../common/InputField";
 
 const MIN_BUFFER_METERS = 10;
 const MAX_BUFFER_METERS = 1000;

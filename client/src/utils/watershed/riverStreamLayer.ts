@@ -1,7 +1,7 @@
 import L from "leaflet";
-import { getRiverStreams } from "../api/RiverStreamsApi";
-import type { RiverStreams } from "../api/RiverStreamsApi";
-import { errorMessage } from "../api/Api";
+import { getRiverStreams } from "../../api/RiverStreamsApi";
+import type { RiverStreams } from "../../api/RiverStreamsApi";
+import { errorMessage } from "../../api/Api";
 
 const MIN_ZOOM = 5;
 const CACHE_FEATURE_LIMIT = 100_000;

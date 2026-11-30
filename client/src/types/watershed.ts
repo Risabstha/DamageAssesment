@@ -11,5 +11,6 @@ export type Results = {
 }
 
 export type Report = { id: number; name: string; area_km2: number; created_at: string }
-export type ReportDetail = Report & { geometry: Geometry; results: Results }
+export type ReportHistory = { reports: Report[]; page: number; limit: number; total: number; totalPages: number }
+export type ReportDetail = Report & { user_public_id: string; geometry: Geometry; results: Results }
 export type AnalysisResponse = { results: Results; geometry: Geometry; report_id: number | null }

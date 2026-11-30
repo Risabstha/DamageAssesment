@@ -1,12 +1,13 @@
 import { useId } from "react";
-import Button from "./Button";
-import InputField from "./InputField";
+import Button from "../common/Button";
+import InputField from "../common/InputField";
 
 type Props = {
   fileName: string | null;
   hasGeometry: boolean;
   busy: boolean;
   name: string;
+  onNameChange: (name: string) => void;
   onFile: (file: File | undefined) => void;
   onClear: () => void;
   onAnalyze: () => void;
@@ -17,11 +18,13 @@ export default function BoundaryControls({
   hasGeometry,
   busy,
   name,
+  onNameChange,
   onFile,
   onClear,
   onAnalyze,
 }: Props) {
   const fileInputId = useId();
+  const nameInputId = useId();
   return (
     <>
       <section className="mt-[0.8rem] px-6 py-[22px] print:hidden border-b border-[#dce5e8]">
@@ -69,11 +72,29 @@ export default function BoundaryControls({
           </Button>
         </div>
 
-        {/* <p className="mt-2 mb-3 text-[.78rem] leading-[1.5] font-bold text-[#71858b] [overflow-wrap:anywhere]">
+        <p className="mt-1  text-[.78rem] leading-[1.5] font-bold text-[#71858b] [overflow-wrap:anywhere]">
           {fileName
             ? `Boundary selected: ${fileName}`
-            : hasGeometry ? "Boundary selected" : "No boundary selected"}
-        </p> */}
+            : hasGeometry ? "Polygon selected" : "No polygon selected"}
+        </p>
+        <label
+          htmlFor={nameInputId}
+          className="mt-4 mb-1 block text-[.8rem] font-semibold text-[#34443b]"
+        >
+          Report name (optional)
+        </label>
+        <InputField
+          id={nameInputId}
+          type="text"
+          value={name}
+          maxLength={200}
+          disabled={busy}
+          placeholder="e.g. Flood assessment"
+          onChange={(event) => onNameChange(event.target.value)}
+        />
+        <p className="mt-1 text-[.75rem] text-[#71858b]">
+          (provide a report name before analyzing the polygon)
+        </p>
         <Button
           className="mt-5 text-center"
           disabled={busy || (!hasGeometry && !fileName)}

@@ -1,6 +1,6 @@
-import WatershedPage from './pages/WatershedPage'
+import AppRouter from './router/AppRouter'
 import './styles/App.css'
 
 export default function App() {
-  return <WatershedPage />
+  return  <AppRouter />
 }

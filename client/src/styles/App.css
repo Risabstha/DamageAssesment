@@ -27,6 +27,7 @@
   background: #6a6a7b;
 }
 
+/* Hydrology station popup and tooltip styles */
 .hydrology-station-popup .leaflet-popup-content-wrapper,
 .leaflet-tooltip.hydrology-station-tooltip {
   border: 0;

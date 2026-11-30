@@ -7,7 +7,7 @@ type Props = ComponentProps<'button'> & {
 
 export default function Button({ type = 'button', variant = 'primary', size = 'normal', className = '', ...props }: Props) {
   const colors = {
-    primary: 'bg-[#12776f] text-white',
+    primary: 'bg-[#12776f] text-white hover:bg-[#0f5e55]',
     secondary: 'bg-[#E8E9E3] text-[0.8rem] text-[#185e5a] hover:bg-[#d6d7c9]',
     link: 'bg-transparent text-left text-[#12776f]',
   }

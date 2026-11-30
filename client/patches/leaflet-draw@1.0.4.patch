@@ -1,0 +1,13 @@
+diff --git a/dist/leaflet.draw-src.js b/dist/leaflet.draw-src.js
+index 8f4275279f416b2354224c5a82c5d6c92f71c454..3f796cb073fa469b5603d3de0764f015bccb83a0 100644
+--- a/dist/leaflet.draw-src.js
++++ b/dist/leaflet.draw-src.js	
+@@ -3158,7 +3158,7 @@ L.LatLngUtil = {
+ 
+ 			if (isMetric) {
+ 				units = ['ha', 'm'];
+-				type = typeof isMetric;
++				var type = typeof isMetric;
+ 				if (type === 'string') {
+ 					units = [isMetric];
+ 				} else if (type !== 'boolean') {
