@@ -3,7 +3,7 @@ import type { ComponentProps, FormEvent } from "react";
 import { ApiError, errorMessage } from "../../api/Api";
 import * as authApi from "../../api/AuthApi";
 
-type View = "login" | "register" | "email" | "otp" | "reset" | "complete";
+type View = "login" | "register" | "verificationSent" | "email" | "otp" | "reset" | "complete";
 type Props = {
   initialView: "login" | "register";
   onClose: () => void;
@@ -57,6 +57,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
   const [grant, setGrant] = useState<{ token: string; expiresAt: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [errorCode, setErrorCode] = useState<string | undefined>();
   const [notice, setNotice] = useState("");
   const [remainingAttempts, setRemainingAttempts] = useState<number | null>(null);
   const [retryAt, setRetryAt] = useState(0);
@@ -69,6 +70,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
   const recovery = view === "email" || view === "otp" || view === "reset" || view === "complete";
   const step = view === "email" ? 1 : view === "otp" ? 2 : 3;
   const title = view === "login" ? "Welcome back" : view === "register" ? "Create your account"
+    : view === "verificationSent" ? "Check your email"
     : view === "email" ? "Forgot password?" : view === "otp" ? "Check your email"
       : view === "reset" ? "Reset password" : "Password updated";
 
@@ -94,6 +96,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
   function navigate(next: View) {
     setView(next);
     setError("");
+    setErrorCode(undefined);
     setNotice("");
     setPassword("");
     setConfirmation("");
@@ -105,6 +108,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
 
   function showError(cause: unknown, fallback: string) {
     setError(errorMessage(cause, fallback));
+    setErrorCode(cause instanceof ApiError ? cause.code : undefined);
     if (cause instanceof ApiError) {
       setRemainingAttempts(cause.remainingAttempts ?? null);
       if (cause.retryAfterSeconds) setRetryAt(Date.now() + cause.retryAfterSeconds * 1000);
@@ -115,6 +119,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
     event.preventDefault();
     if (disabled) return;
     setError("");
+    setErrorCode(undefined);
     setNotice("");
     if (view === "login" && !password.trim()) {
       setError("Password cannot be empty.");
@@ -140,10 +145,16 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
     }
     setBusy(true);
     try {
-      if (view === "login" || view === "register") {
-        const user = await authApi.authenticate(view, username.trim(), password, email.trim(), confirmation);
+      if (view === "login") {
+        const user = await authApi.login(email.trim(), password);
         onAuthenticated(user.username);
         onClose();
+      } else if (view === "register") {
+        const result = await authApi.register(username.trim(), email.trim(), password, confirmation);
+        setPassword("");
+        setConfirmation("");
+        setView("verificationSent");
+        setNotice(result.message);
       } else if (view === "email") {
         const address = email.trim().toLowerCase();
         const result = await authApi.requestPasswordReset(address);
@@ -177,6 +188,23 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
       }
     } finally {
       if (view === "login") setPassword("");
+      setBusy(false);
+    }
+  }
+
+  async function resendVerification() {
+    if (disabled) return;
+    if (!email.trim()) { setError("Enter your email address first."); return; }
+    setBusy(true);
+    setError("");
+    setErrorCode(undefined);
+    setNotice("");
+    try {
+      const result = await authApi.resendVerification(email.trim());
+      setNotice(result.message);
+    } catch (cause) {
+      showError(cause, "Could not request a verification email.");
+    } finally {
       setBusy(false);
     }
   }
@@ -253,6 +281,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
         <p className="mt-2 mb-6 text-sm leading-relaxed text-slate-400">
           {view === "login" ? "Sign in to save and manage your watershed reports."
             : view === "register" ? "Create an account to keep your analysis history."
+              : view === "verificationSent" ? `Confirm the link sent to ${email}, then sign in.`
               : view === "email" ? "Enter your email to request a verification code."
                 : view === "otp" ? `If your account is eligible, check ${email} for a six-digit code.`
                   : view === "reset" ? "Choose a new password for your account."
@@ -264,8 +293,15 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
         )}
         {retrySeconds > 0 && <p role="status" className="mb-4 text-sm text-amber-300">Try again in {retrySeconds} seconds.</p>}
         {notice && <p role="status" className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">{notice}</p>}
-        {view === "complete" ? (
-          <button type="button" className={PRIMARY_STYLE} onClick={() => navigate("login")}>Back to sign in</button>
+        {view === "complete" || view === "verificationSent" ? (
+          <div className="space-y-4">
+            {view === "verificationSent" && (
+              <button type="button" disabled={disabled} className={LINK_STYLE} onClick={() => void resendVerification()}>
+                Resend verification email
+              </button>
+            )}
+            <button type="button" className={PRIMARY_STYLE} onClick={() => navigate("login")}>Back to sign in</button>
+          </div>
         ) : (
           <form onSubmit={event => void submit(event)} className="space-y-5">
             <fieldset disabled={disabled} className="space-y-5">
@@ -309,6 +345,11 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
               <div className="text-right">
                 <button type="button" disabled={busy} className={LINK_STYLE} onClick={() => navigate("email")}>Forgot password?</button>
               </div>
+            )}
+            {(errorCode === "EMAIL_UNVERIFIED" || (view === "register" && !!error)) && (
+              <button type="button" disabled={disabled} className={LINK_STYLE} onClick={() => void resendVerification()}>
+                Resend verification email
+              </button>
             )}
             {view === "reset" && (
               <>

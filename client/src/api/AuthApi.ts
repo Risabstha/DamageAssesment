@@ -7,21 +7,20 @@ export async function getSession() {
   return (await api.get<{ public_id: string | null; username: string | null }>("/auth/me")).data;
 }
 
-export async function authenticate(
-  action: "login" | "register",
-  username: string,
-  password: string,
-  email: string,
-  confirmPassword: string,
-) {
-  return (
-    await api.post<AuthIdentity>(
-      `/auth/${action}`,
-      action === "register"
-        ? { username, email, password, confirmPassword }
-        : { email, password },
-    )
-  ).data;
+export async function login(email: string, password: string) {
+  return (await api.post<AuthIdentity>("/auth/login", { email, password })).data;
+}
+
+export async function register(username: string, email: string, password: string, confirmPassword: string) {
+  return (await api.post<ResetMessage>("/auth/register", { username, email, password, confirmPassword })).data;
+}
+
+export async function verifyEmail(token: string) {
+  return (await api.post<ResetMessage>("/auth/verify-email", { token })).data;
+}
+
+export async function resendVerification(email: string) {
+  return (await api.post<ResetMessage>("/auth/resend-verification", { email })).data;
 }
 
 export async function logout() {

@@ -9,11 +9,12 @@ import SavedReports from "../components/watershed/SavedReports";
 import Map from "../components/watershed/Map";
 import type { MapHandle } from "../components/watershed/Map";
 import WatershedLayout from "../layouts/watershed/WatershedLayout";
-import type { Geometry, Report, ReportHistory, Results } from "../types/watershed";
-import { extractGeometry } from "../utils/geometry";
+import type { Geometry, MapLayers, Report, ReportHistory, Results } from "../types/watershed";
 import type { BaseMap } from "../utils/watershed/baseMap";
 
 const REPORTS_PER_PAGE = 10;
+const MAX_BOUNDARIES = 3;
+type Selection = { geometry: Geometry; label: string };
 const EMPTY_HISTORY: ReportHistory = {
   reports: [], page: 1, limit: REPORTS_PER_PAGE, total: 0, totalPages: 0,
 };
@@ -22,8 +23,9 @@ export default function WatershedPage() {
   const mapRef = useRef<MapHandle>(null);
   const previewTrigger = useRef<HTMLElement | null>(null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [boundaryFileName, setBoundaryFileName] = useState<string | null>(null);
+  const [selections, setSelections] = useState<Selection[]>([]);
+  const selectionsRef = useRef<Selection[]>([]);
+  const busyRef = useRef(false);
   const [name, setName] = useState("");
   const [results, setResults] = useState<Results | null>(null);
   const [reportId, setReportId] = useState<number | null>(null);
@@ -35,14 +37,37 @@ export default function WatershedPage() {
   const [message, setMessage] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [baseMap, setBaseMap] = useState<BaseMap>("osm");
+  const [layers, setLayers] = useState<MapLayers | null>(null);
+  const [layersLoading, setLayersLoading] = useState(false);
+  const layersRequest = useRef(0);    //* identifies the latest analysis so a slower, older layers response is ignored
 
-  const onDraw = useCallback((value: Geometry) => {
-    setGeometry(value);
-    setFile(null);
-    setBoundaryFileName(null);
+  //? building footprints and ward boundaries belong to one analysis, so they are removed whenever its results are
+  const clearLayers = useCallback(() => {
+    layersRequest.current++;
+    setLayers(null);
+    setLayersLoading(false);
+  }, []);
+
+  const updateSelections = useCallback((next: Selection[], fit: boolean) => {
+    selectionsRef.current = next;
+    setSelections(next);
+    setGeometry(null);
     setResults(null);
     setReportId(null);
-  }, []);
+    clearLayers();
+    mapRef.current?.showGeometries(next.map(selection => selection.geometry), fit);
+  }, [clearLayers]);
+
+  const onDraw = useCallback((value: Geometry) => {
+    if (busyRef.current) return;
+    const current = selectionsRef.current;
+    if (current.length >= MAX_BOUNDARIES) {
+      setMessage("Select at most 3 polygons. Remove one before adding another.");
+      return;
+    }
+    setMessage("");
+    updateSelections([...current, { geometry: value, label: `Drawn polygon ${current.length + 1}` }], false);
+  }, [updateSelections]);
 
   async function refresh(page = 1) {
     setHistoryBusy(true);
@@ -95,79 +120,71 @@ export default function WatershedPage() {
     };
   }, []);
 
-  function showGeometry(value: Geometry, fileName: string | null = null) {
+  function showGeometry(value: Geometry) {
     mapRef.current?.showGeometry(value);
     setGeometry(value);
-    setFile(null);
-    setBoundaryFileName(fileName);
   }
 
   function clearBoundary() {
-    setGeometry(null);
-    setFile(null);
-    setBoundaryFileName(null);
+    updateSelections([], false);
     setName("");
-    setResults(null);
-    setReportId(null);
-    mapRef.current?.clearGeometry();
+    setMessage("");
   }
 
   async function selectFile(selected: File | undefined) {
-    if (!selected) return;
+    if (!selected || busyRef.current) return;
     setMessage("");
-    setResults(null);
-    setReportId(null);
     if (selected.size > 20 * 1024 * 1024) {
       setMessage("File too large (maximum 20 MB).");
       return;
     }
-    if (selected.name.toLowerCase().endsWith(".zip")) {
-      setFile(selected);
-      setBoundaryFileName(selected.name);
-      setGeometry(null);
-      mapRef.current?.clearGeometry();
-      return;
-    }
-    if (!/\.(geojson|json)$/i.test(selected.name)) {
+    if (!/\.(geojson|json|zip)$/i.test(selected.name)) {
       setMessage("Choose a GeoJSON file or zipped shapefile.");
       return;
     }
+    busyRef.current = true;
+    setBusy(true);
     try {
-      showGeometry(
-        extractGeometry(JSON.parse(await selected.text()) as unknown),
-        selected.name,
-      );
+      const { geometries } = await watershedApi.uploadBoundary(selected);
+      if (selectionsRef.current.length + geometries.length > MAX_BOUNDARIES) {
+        setMessage("Select at most 3 polygons. Remove one before adding this file.");
+        return;
+      }
+      updateSelections([...selectionsRef.current, ...geometries.map((geometry, index) => ({
+        geometry, label: geometries.length > 1 ? `${selected.name} (${index + 1})` : selected.name,
+      }))], true);
     } catch (error) {
       setMessage(errorMessage(error, "Could not read the file."));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
 
   async function analyze() {
-    if (!geometry && !file) {
+    if (busyRef.current) return;
+    if (!selectionsRef.current.length) {
       setMessage("Choose a boundary before analyzing.");
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setMessage("");
     setResults(null);
+    clearLayers();
     try {
-      let boundary: { geometry: Geometry; name: string } | FormData;
-      if (file) {
-        boundary = new FormData();
-        boundary.append("file", file);      //? for file we send the selected polygon file as FormData
-        boundary.append("name", name);
-      } else {
-        if (!geometry) throw new Error("Choose a boundary before analyzing.");  
-        boundary = { geometry, name };      //? for geometry we send the polygon data directly as an object
-      }
+      const geometries = selectionsRef.current.map(selection => selection.geometry);
+      const boundary = geometries.length === 1 ? { geometry: geometries[0], name } : { geometries, name };
       const data = await watershedApi.analyzeWatershed(boundary);
-      showGeometry(data.geometry, boundaryFileName);
+      showGeometry(data.geometry);
       setResults(data.results);
       setReportId(data.report_id);
+      setLayers(data.layers);
       if (user) await refresh();
     } catch (error) {
       setMessage(errorMessage(error, "Analysis failed."));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -196,10 +213,26 @@ export default function WatershedPage() {
     try {
       const report = await watershedApi.getReport(id);
       setName(report.name);
+      selectionsRef.current = [{ geometry: report.geometry, label: "Saved report boundary" }];
+      setSelections(selectionsRef.current);
       showGeometry(report.geometry);
       setResults(report.results);
       setReportId(report.id);
       setMessage("");
+      clearLayers();
+      const request = layersRequest.current;
+      setLayersLoading(true);
+      void watershedApi
+        .getReportLayers(id)
+        .catch((error: unknown): MapLayers => {
+          const failure = { error: errorMessage(error, "Could not load map layers.") };
+          return { buildings: failure, wards: failure };
+        })
+        .then((reportLayers) => {
+          if (layersRequest.current !== request) return;
+          setLayers(reportLayers);
+          setLayersLoading(false);
+        });
     } catch (error) {
       setMessage(errorMessage(error, "Could not open report."));
     }
@@ -241,13 +274,16 @@ export default function WatershedPage() {
       sidebar={
         <>
           <BoundaryControls
-            fileName={boundaryFileName}                       //* name of polygon file to check if a file is selected
-            hasGeometry={!!geometry}                          //* whether a polygon is drawn/ file is selected on the map
+            selections={selections.map(selection => selection.label)}
             busy={busy}                                       //* whether an analysis is in progress
             name={name}                                       //* name of the report initially empty if new
             onNameChange={setName}                            //* called when the report name changes and updates setName state
             onFile={(selected) => void selectFile(selected)}  //* called when a polygon file is selected
             onClear={clearBoundary}                           //* called to clear the polygon from the map
+            onRemove={(index) => {
+              setMessage("");
+              updateSelections(selectionsRef.current.filter((_, i) => i !== index), false);
+            }}
             onAnalyze={() => void analyze()}                  //* called to analyze the polygon
           />
           {message && (
@@ -294,6 +330,8 @@ export default function WatershedPage() {
         overlay={results?.lulc_overlay ?? null}
         baseMap={baseMap}
         onBaseMapChange={setBaseMap}
+        layers={layers}
+        layersLoading={layersLoading}
       />
     </WatershedLayout>
     </div>

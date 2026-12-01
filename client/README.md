@@ -15,6 +15,8 @@ The client uses a pnpm patch for Leaflet Draw 1.0.4's area formatter; without it
 
 Enter an optional report name before analysis; signed-in analyses are saved under that name, or as `Report #<id>` if left blank. Existing reports can be renamed in History.
 
+Draw or upload up to three polygon boundaries, including a mixture of both. Each GeoJSON or Shapefile feature counts as one selection; a MultiPolygon feature counts as one. Use **Remove** or **Clear** to change the selection. With multiple boundaries, the server analyzes their common overlapping area and displays it on the map. Boundaries that only touch or do not all overlap are rejected. A saved report retains the resulting intersection, not the original selections.
+
 History loads 10 reports per page using `/api/watershed/history/:page/10`. Previous/Next controls change the 1-based page; renaming preserves the page, deleting the final item on a page moves back as needed, and newly saved reports return to page 1.
 
 Use **Preview / print** on the results to review a designed report before opening the browser's print or save-as-PDF dialog. Its land-cover overlay and boundary are shown together on the selected base map, fitted with approximately 1rem padding. The preview includes all wards. Map tiles require an internet connection.
@@ -23,6 +25,7 @@ The map's **Map layers** panel offers **OpenStreetMap** (the default) and **Sate
 
 River streams are off by default and load only when **River Stream** is checked (at zoom level 5 or higher). Panning or zooming refreshes streams only while enabled. Unchecking the layer cancels pending loading and hides the streams.
 
+After an analysis, **Building footprints** and **Ward boundaries** toggles appear in the panel; both are shown by default. Hover over a ward to see its area, buildings and population within the selected boundary. Buildings and population cells touching multiple wards can count in each; the ward areas in the results list describe whole wards. Opening a saved report reloads these layers from the server, showing a loading message meanwhile. Above 30,000 buildings or 300 wards, the layer is not drawn and the panel asks for a smaller area; a failed layer or statistic shows its error. Clearing or changing the boundary removes them. They are not included in printed reports.
 Selecting a stream opens its details without creating a buffer. Move the distance slider or enter a whole-number distance within the slider's range to request a buffer preview, then select **Use as boundary** to apply it. Selecting another stream resets the preview until its distance is adjusted.
 
 ## Client structure
@@ -41,7 +44,7 @@ Station data is loaded from `/api/station/hydrology-stations`; reports, polygon 
 
 The API client uses the existing session cookie and request-verification header; it does not use the token authentication from the reference project.
 
-**Sign in** and **Create account** open a dark authentication modal. Login uses email/password and shows remaining account attempts and retry delays from the API. Registration signs in immediately; there is no registration OTP step. **Forgot password?** requests a code, accepts six digits (including paste), verifies them, and submits the new password with the one-time reset token. Tokens stay only in component memory and are cleared on close, navigation or reset. Resend waits 150 seconds because an unexpired request is not replaced. Reset authorization lasts five minutes; failed reset submissions require a new code. Successful resets return to sign-in and do not automatically create a session.
+**Sign in** and **Create account** open a dark authentication modal. Login uses email/password and shows remaining account attempts and retry delays from the API. Registration sends an email verification link without signing in. The `/verify-email` page requires an explicit **Confirm email** click, displays success or errors, and offers a new link when needed; users then sign in normally. The modal also offers resend after registration or an unverified login. **Forgot password?** requests a code, accepts six digits (including paste), verifies them, and submits the new password with the one-time reset token. Reset tokens stay only in component memory and are cleared on close, navigation or reset. OTP resend waits 150 seconds because an unexpired request is not replaced. Reset authorization lasts five minutes; failed reset submissions require a new code. Successful resets return to sign-in and do not automatically create a session.
 
 Auth responses identify users with a UUID `public_id`, not their internal database ID. Report details expose the owner's UUID as `user_public_id`; report IDs remain numeric.
 
@@ -69,11 +72,11 @@ The analysis sends the actual polygon.
 
 When you click Analyze Polygon:
 
-The client sends a POST request to /api/watershed/analyze with the polygon as GeoJSON and the optional report name. A zipped shapefile is sent as FormData instead.
+The client uploads GeoJSON and zipped shapefiles for server-side parsing, then sends one geometry or an array of selected geometries and the optional report name to `/api/watershed/analyze`.
 The server validates the polygon and compares it with its datasets.
 It returns:
 LULC: area and percentage for each land-cover class, plus a map overlay.
-Buildings: number of intersecting footprints, grouped by type.      (only building counts with types like, residential, commercial,etc is sent by server)
+Buildings: number of intersecting footprints, grouped by type, plus a map layer when within the display limit.
 Population: sum of values from intersecting population cells.
 Wards: administrative units intersecting the polygon.
 The building, population-cell, and ward calculations include features that intersect the boundary; they aren’t proportionally reduced when only part of a feature lies inside it.

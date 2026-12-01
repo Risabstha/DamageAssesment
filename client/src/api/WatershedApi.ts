@@ -2,16 +2,23 @@ import api from "./Api";
 import type {
   AnalysisResponse,
   Geometry,
+  MapLayers,
   ReportHistory,
   ReportDetail,
 } from "../types/watershed";
 
 //? client -> geometry file (geojson format) to backend for analysis
 export async function analyzeWatershed(
-  boundary: { geometry: Geometry; name: string } | FormData,
+  boundary: { geometry: Geometry; name: string } | { geometries: Geometry[]; name: string } | FormData,
 ) {
   return (await api.post<AnalysisResponse>("/watershed/analyze", boundary))
     .data;
+}
+
+export async function uploadBoundary(file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  return (await api.post<{ geometries: Geometry[] }>("/watershed/boundary", body)).data;
 }
 
 export async function getReports(page: number, limit: number) {
@@ -20,6 +27,10 @@ export async function getReports(page: number, limit: number) {
 
 export async function getReport(id: number) {
   return (await api.get<ReportDetail>(`/watershed/report/${id}`)).data;
+}
+
+export async function getReportLayers(id: number) {
+  return (await api.get<MapLayers>(`/watershed/report/${id}/layers`)).data;
 }
 
 export async function deleteReport(id: number) {

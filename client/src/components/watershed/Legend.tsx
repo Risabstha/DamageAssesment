@@ -2,6 +2,13 @@ import type { RiverLayerState } from '../../utils/watershed/riverStreamLayer'
 import type { StationLayerState } from '../stations/hydrologyStationLayer'
 import Button from '../common/Button'
 
+type AnalysisLayer = {
+  enabled: boolean
+  message: string
+  error: boolean
+  onChange: (enabled: boolean) => void
+}
+
 type Props = {
   baseMap: 'osm' | 'satellite'
   onBaseMapChange: (baseMap: 'osm' | 'satellite') => void
@@ -12,9 +19,24 @@ type Props = {
   stations: StationLayerState
   onStationsChange: (enabled: boolean) => void
   onStationsRetry: () => void
+  analysisLayers: { buildings: AnalysisLayer; wards: AnalysisLayer } | null
+  analysisLayersLoading: boolean
 }
 
-export default function Legend({ baseMap, onBaseMapChange, baseMapError, state, onChange, onRetry, stations, onStationsChange, onStationsRetry }: Props) {
+function AnalysisLayerToggle({ label, swatch, layer }: { label: string; swatch: string; layer: AnalysisLayer }) {
+  return (
+    <>
+      <label className="flex cursor-pointer items-center gap-[7px]">
+        <input type="checkbox" checked={layer.enabled} onChange={event => layer.onChange(event.target.checked)} />
+        <span className={swatch} />
+        {label}
+      </label>
+      {layer.message && <span role={layer.error ? 'alert' : 'status'} className={`text-[.72rem] ${layer.error ? 'text-[#a33432]' : 'text-[#60777d]'}`}>{layer.message}</span>}
+    </>
+  )
+}
+
+export default function Legend({ baseMap, onBaseMapChange, baseMapError, state, onChange, onRetry, stations, onStationsChange, onStationsRetry, analysisLayers, analysisLayersLoading }: Props) {
   return (
     <div className="absolute top-3 right-3 z-[1000] flex max-w-[230px] flex-col gap-[7px] rounded-[6px] bg-white px-3 py-[10px] text-[.8rem] shadow-[0_1px_5px_#0004] print:hidden" aria-label="Map layers">
       <strong>Map layers</strong>
@@ -44,6 +66,13 @@ export default function Legend({ baseMap, onBaseMapChange, baseMapError, state, 
       </label>
       {stations.message && <span role={stations.error ? 'alert' : 'status'} className={`text-[.72rem] ${stations.error ? 'text-[#a33432]' : 'text-[#60777d]'}`}>{stations.message}</span>}
       {stations.error && <Button variant="secondary" size="small" onClick={onStationsRetry}>Retry stations</Button>}
+      {analysisLayersLoading && <span role="status" className="text-[.72rem] text-[#60777d]">Loading building footprints and ward boundaries…</span>}
+      {analysisLayers && (
+        <>
+          <AnalysisLayerToggle label="Building footprints" swatch="h-3 w-3 border border-[#a61e4d] bg-yellow-300" layer={analysisLayers.buildings} />
+          <AnalysisLayerToggle label="Ward boundaries" swatch="w-[18px] border-t-2 border-dashed border-[#343a40]" layer={analysisLayers.wards} />
+        </>
+      )}
     </div>
   )
 }

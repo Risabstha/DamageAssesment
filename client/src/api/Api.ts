@@ -4,18 +4,21 @@ export class ApiError extends Error {
   readonly status?: number;
   readonly remainingAttempts?: number;
   readonly retryAfterSeconds?: number;
+  readonly code?: string;
 
   constructor(
     message: string,
     status?: number,
     remainingAttempts?: number,
     retryAfterSeconds?: number,
+    code?: string,
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.remainingAttempts = remainingAttempts;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.code = code;
   }
 }
 
@@ -54,12 +57,14 @@ api.interceptors.response.use(undefined, (error: unknown) => {
       ? data.retryAfterSeconds : Number(error.response?.headers["retry-after"]);
     const retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0
       ? retryAfter : undefined;
+    const code = data && typeof data === "object" && "code" in data && typeof data.code === "string"
+      ? data.code : undefined;
     const text = typeof message === "string" ? message
       : Array.isArray(message) && message.every((item) => typeof item === "string")
         ? message.join(", ")
         : error.response ? `Request failed (${error.response.status})` : error.message;
     return Promise.reject(
-      new ApiError(text, error.response?.status, remainingAttempts, retryAfterSeconds),
+      new ApiError(text, error.response?.status, remainingAttempts, retryAfterSeconds, code),
     );
   }
   return Promise.reject(error);

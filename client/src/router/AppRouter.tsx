@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from "react";
+import React, { Suspense } from "react";
 import {
   createBrowserRouter,
   RouterProvider,
@@ -12,6 +12,7 @@ import Loader from "../components/common/Loader";
 import ScrollToTop from "../utils/ScrollToTop";
 import ErrorFallback from "../utils/ErrorFallback";
 import WatershedPage from "../pages/WatershedPage";
+import VerifyEmailPage from "../pages/VerifyEmailPage";
 
 
 
@@ -59,6 +60,14 @@ const AppRouter: React.FC = () => {
           element: (
             <PublicRouteWrapper>
               <WatershedPage />
+            </PublicRouteWrapper>
+          ),
+        },
+        {
+          path: "/verify-email",
+          element: (
+            <PublicRouteWrapper>
+              <VerifyEmailPage />
             </PublicRouteWrapper>
           ),
         },
