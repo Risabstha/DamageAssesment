@@ -27,6 +27,12 @@ export const userRegisterRateLimiter: IpPolicy = {
 export const userForgetPasswordRateLimiter: IpPolicy = {
   name: 'user-forget-password', windowMs: 1_800_000, limit: 15, skipSuccessfulRequests: false,
 };
+export const userVerifyEmailRateLimiter: IpPolicy = {
+  name: 'user-verify-email', windowMs: 1_800_000, limit: 15, skipSuccessfulRequests: false,
+};
+export const userResendVerificationRateLimiter: IpPolicy = {
+  name: 'user-resend-verification', windowMs: 1_800_000, limit: 15, skipSuccessfulRequests: false,
+};
 
 export interface LockStatus {
   locked: boolean;
@@ -105,6 +111,11 @@ export class RateLimitService {
     isPasswordSuccessLocked: (userId: number | string) => this.checkLock(this.key('password-success', String(userId))),
     recordPasswordSuccess: (userId: number | string) =>
       this.recordAction(this.key('password-success', String(userId)), 86_400_000, 4, 'remainingUpdates'),
+  };
+
+  readonly verificationResendRateLimiter = {
+    record: (email: string) =>
+      this.recordAction(this.key('verification-resend-email', normalizeEmail(email)), 1_800_000, 6, 'remainingAttempts'),
   };
 
   key(category: string, identifier: string): string {
@@ -195,11 +206,15 @@ export class RateLimitMiddleware implements NestMiddleware {
   readonly userLoginRateLimiter: RateLimitRequestHandler;
   readonly userRegisterRateLimiter: RateLimitRequestHandler;
   readonly userForgetPasswordRateLimiter: RateLimitRequestHandler;
+  readonly userVerifyEmailRateLimiter: RateLimitRequestHandler;
+  readonly userResendVerificationRateLimiter: RateLimitRequestHandler;
 
   constructor(service: RateLimitService) {
     this.userLoginRateLimiter = this.createLimiter(service, userLoginRateLimiter);
     this.userRegisterRateLimiter = this.createLimiter(service, userRegisterRateLimiter);
     this.userForgetPasswordRateLimiter = this.createLimiter(service, userForgetPasswordRateLimiter);
+    this.userVerifyEmailRateLimiter = this.createLimiter(service, userVerifyEmailRateLimiter);
+    this.userResendVerificationRateLimiter = this.createLimiter(service, userResendVerificationRateLimiter);
   }
 
   async use(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -207,6 +222,8 @@ export class RateLimitMiddleware implements NestMiddleware {
     const path = req.originalUrl.split('?')[0].toLowerCase().replace(/\/+$/, '');
     if (path === '/api/auth/login') await this.userLoginRateLimiter(req, res, next);
     else if (path === '/api/auth/register') await this.userRegisterRateLimiter(req, res, next);
+    else if (path === '/api/auth/verify-email') await this.userVerifyEmailRateLimiter(req, res, next);
+    else if (path === '/api/auth/resend-verification') await this.userResendVerificationRateLimiter(req, res, next);
     else if (['/api/auth/forgetpassword', '/api/auth/resendotp', '/api/auth/verifyotp', '/api/auth/resetpassword'].includes(path)) {
       await this.userForgetPasswordRateLimiter(req, res, next);
     } else next();

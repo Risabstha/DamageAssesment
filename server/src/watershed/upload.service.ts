@@ -5,7 +5,7 @@ import type { Geometry } from 'gdal-async';
 import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, posix } from 'node:path';
-import { AnalysisService } from './analysis.service.js';
+import { AnalysisService, MAX_BOUNDARIES } from './analysis.service.js';
 
 @Injectable()
 export class UploadService {
@@ -13,7 +13,7 @@ export class UploadService {
 
   parse(file: Express.Multer.File) {
     if (/\.(geojson|json)$/i.test(file.originalname)) {
-      try { return this.analysis.validate(JSON.parse(file.buffer.toString('utf8')) as unknown); }
+      try { return this.analysis.validateBoundaries(JSON.parse(file.buffer.toString('utf8')) as unknown); }
       catch (error) {
         if (error instanceof BadRequestException) throw error;
         throw new BadRequestException('File is not valid GeoJSON.');
@@ -55,18 +55,21 @@ export class UploadService {
       const dataset = gdal.open(join(temp, 'layer.shp'));
       try {
         const layer = dataset.layers.get(0);
-        let union: Geometry | null = null;
+        const geometries: Geometry[] = [];
         for (const feature of layer.features) {
           const geometry = feature.getGeometry();
-          if (!geometry) continue;
-          union = union ? union.union(geometry) : geometry.clone();
+          if (!geometry) throw new BadRequestException('Shapefile contains a feature without geometry.');
+          if (geometries.length >= MAX_BOUNDARIES)
+            throw new BadRequestException(`Select between 1 and ${MAX_BOUNDARIES} polygons.`);
+          const transformed = geometry.clone();
+          if (layer.srs) {
+            transformed.srs = layer.srs;
+            transformed.transformTo(gdal.SpatialReference.fromProj4('+proj=longlat +datum=WGS84 +no_defs'));
+          }
+          geometries.push(this.analysis.validate(JSON.parse(transformed.toJSON()) as unknown));
         }
-        if (!union) throw new BadRequestException('Shapefile contains no geometry.');
-        if (layer.srs) {
-          union.srs = layer.srs;
-          union.transformTo(gdal.SpatialReference.fromProj4('+proj=longlat +datum=WGS84 +no_defs'));
-        }
-        return this.analysis.validate(JSON.parse(union.toJSON()) as unknown);
+        if (!geometries.length) throw new BadRequestException('Shapefile contains no geometry.');
+        return geometries;
       } finally { dataset.close(); }
     } catch (error) {
       if (error instanceof BadRequestException) throw error;

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { QueryFailedError } from 'typeorm';
 import type { Request, Response } from 'express';
 import { AuthRepository, CredentialsChangedError } from './auth.repository.js';
-import type { NewSession, NewUser } from './auth.repository.js';
+import type { NewSession } from './auth.repository.js';
 import type { UserEntity } from '../database/entities/user.entity.js';
 import type { RoleName } from '../database/entities/role.entity.js';
 
@@ -15,15 +15,6 @@ export type AuthUser = Pick<
 @Injectable()
 export class SessionService {
   constructor(private readonly authRepository: AuthRepository) {}
-
-  //? also logs in user after sucessfull registration
-  async createForNewUser(user: NewUser, res: Response): Promise<Pick<UserEntity, 'public_id' | 'username'>> {
-    const created = await this.createWithRetry(
-      (session) => this.authRepository.createUserWithSession(user, session),
-      res,
-    );
-    return { public_id: created.public_id, username: created.username };
-  }
 
   //? Creates a new session for an existing user and sets the session cookie. 
   async createSession(userId: number, res: Response, expectedPasswordHash: string): Promise<void> {

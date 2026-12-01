@@ -57,6 +57,12 @@ export class ReportsService {
     };
   }
 
+  async geometry(userId: number, id: number) {
+    const report = await this.reports.findOne({ where: { id, user_id: userId }, select: { id: true, geometry: true } });
+    if (!report) throw new NotFoundException('Report not found.');
+    return report.geometry;
+  }
+
   async delete(userId: number, id: number) {
     const result = await this.reports.delete({ id, user_id: userId });
     if (!result.affected) throw new NotFoundException('Report not found.');

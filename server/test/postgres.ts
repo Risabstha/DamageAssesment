@@ -18,7 +18,10 @@ export const testRateLimits = {
     recordFailedAttempt: async () => ({ locked: false, retryAfterSeconds: 0, remainingAttempts: 4 }),
     clearFailedAttempts: async () => ({ locked: false, retryAfterSeconds: 0 }),
   },
-} satisfies Pick<RateLimitService, 'key' | 'incrementIp' | 'decrementIp' | 'resetIp' | 'accountRateLimiter'>;
+  verificationResendRateLimiter: {
+    record: async () => ({ locked: false, retryAfterSeconds: 0 }),
+  },
+} satisfies Pick<RateLimitService, 'key' | 'incrementIp' | 'decrementIp' | 'resetIp' | 'accountRateLimiter' | 'verificationResendRateLimiter'>;
 
 export const testPasswordResetConfig: PasswordResetConfig = {
   redis: { host: '127.0.0.1', port: 6379 },
@@ -27,6 +30,7 @@ export const testPasswordResetConfig: PasswordResetConfig = {
 
 export const testAuthConfig: AuthConfig = {
   pepper: 'test-only-pepper-not-for-production',
+  frontendUrl: 'http://localhost:5173',
   superadmin: {
     username: 'testsuperadmin',
     email: 'testsuperadmin@example.com',

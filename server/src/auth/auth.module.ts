@@ -18,6 +18,9 @@ import {
     PasswordResetMailService, PASSWORD_RESET_MAIL_TRANSPORT, passwordResetTransport,
 } from './password-reset-mail.service.js';
 import { RateLimitMiddleware, RateLimitService } from '../common/middleware/rateLimit.middleware.js';
+import { EmailVerificationRepository } from './email-verification.repository.js';
+import { EmailVerificationService } from './email-verification.service.js';
+import { EmailVerificationMailService } from './email-verification-mail.service.js';
 
 @Module({
     imports: [TypeOrmModule.forFeature([UserEntity, SessionEntity])],
@@ -25,6 +28,7 @@ import { RateLimitMiddleware, RateLimitService } from '../common/middleware/rate
     providers: [
         AuthService, AuthGuard, AuthRepository, SessionService, SessionCleanupService,
         PasswordService, PasswordResetService, PasswordResetStore, PasswordResetMailService,
+        EmailVerificationRepository, EmailVerificationService, EmailVerificationMailService,
         RateLimitMiddleware, RateLimitService,
         { provide: AUTH_CONFIG, useFactory: () => authConfig(process.env) },
         { provide: PASSWORD_RESET_CONFIG, useFactory: () => passwordResetConfig(process.env) },

@@ -97,6 +97,12 @@ describe('password reset', () => {
     await agent.post('/api/auth/register').send({
       username: 'resetuser', email, password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
+    const verification = messages.findLast(mail => mail.to === email && mail.subject.startsWith('Verify your email'));
+    const token = verification?.text.match(/\/verify-email\?token=([0-9a-f]{64})/)?.[1];
+    if (!token) throw new Error('Test did not receive a verification email.');
+    await agent.post('/api/auth/verify-email').send({ token }).expect(200);
+    await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
+    messages.splice(messages.indexOf(verification), 1);
     return agent;
   }
 

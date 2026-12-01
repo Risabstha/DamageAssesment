@@ -4,6 +4,7 @@ import type { App } from 'supertest/types.js';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { AuthRepository } from '../src/auth/auth.repository.js';
+import { EmailVerificationRepository } from '../src/auth/email-verification.repository.js';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import type { DataSource } from 'typeorm';
@@ -40,7 +41,13 @@ vi.mock('node:crypto', async (importOriginal) => {
 describe('watershed reports', () => {
   let app: INestApplication<App>;
   let database: DataSource;
+  const verificationTokens = new Map<string, string>();
   const geometry = { type: 'Polygon', coordinates: [[[83, 28], [83.01, 28], [83.01, 28.01], [83, 28]]] };
+  const results = { area_km2: 1.25, population: { total: 10 }, buildings: { total: 2 }, wards: { ward_count: 1 }, lulc: [] };
+  const layers = {
+    buildings: { limit: 30000, exceeded: false, footprints: { type: 'MultiPolygon', coordinates: [[[[83, 28], [83.001, 28], [83.001, 28.001], [83, 28]]]] } },
+    wards: { limit: 300, exceeded: false, boundaries: { type: 'FeatureCollection', features: [] } },
+  };
 
   beforeAll(async () => {
     database = await createTestDatabase();
@@ -50,11 +57,21 @@ describe('watershed reports', () => {
       .overrideProvider(RateLimitService).useValue(testRateLimits)
       .overrideProvider(PASSWORD_RESET_CONFIG).useValue(testPasswordResetConfig)
       .overrideProvider(PasswordResetStore).useValue({})
-      .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({})
+      .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({
+        sendMail: async (options: { to: string; text: string }) => {
+          const token = options.text.match(/\/verify-email\?token=([0-9a-f]{64})/)?.[1];
+          if (!token) throw new Error('Test did not receive a verification token.');
+          verificationTokens.set(options.to, token);
+          return { accepted: [options.to], rejected: [] };
+        },
+      })
       .overrideProvider(AnalysisService)
       .useValue({
         validate: () => ({ toJSON: () => JSON.stringify(geometry) }),
-        analyze: () => ({ area_km2: 1.25, population: { total: 10 }, buildings: { total: 2 }, wards: { ward_count: 1 }, lulc: [] }),
+        validateBoundaries: () => [{ toJSON: () => JSON.stringify(geometry) }],
+        intersection: (boundaries: { toJSON: () => string }[]) => boundaries[0],
+        analyze: () => ({ results, layers }),
+        mapLayers: () => layers,
       })
       .overrideProvider(StationService)
       .useValue({ getStations: () => ({ stations: [], failed_station_ids: [] }) })
@@ -71,6 +88,17 @@ describe('watershed reports', () => {
   afterEach(() => {
     sessionTokens.length = 0;
   });
+
+  async function confirm(email: string) {
+    const token = verificationTokens.get(email);
+    if (!token) throw new Error('Test did not receive a verification token.');
+    await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token }).expect(200);
+  }
+
+  async function signIn(agent: ReturnType<typeof request.agent>, email: string) {
+    await confirm(email);
+    await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
+  }
 
   it('provisions the configured superadmin once without resetting their credentials', async () => {
     const users = database.getRepository(UserEntity);
@@ -150,6 +178,7 @@ describe('watershed reports', () => {
     expect(await verify(peppered.password_hash, input)).toBe(true);
     expect(await verify(peppered.password_hash, password)).toBe(false);
     expect(await verify(peppered.password_hash, createHmac('sha256', 'wrong-test-pepper').update(password).digest())).toBe(false);
+    await confirm(peppered.email);
     await request(server).post('/api/auth/login').send({ email: peppered.email, password }).expect(201);
     await request(server).post('/api/auth/register').send({
       username: 'pepperedother', email: 'pepperedother@example.com', password, confirmPassword: password,
@@ -182,7 +211,9 @@ describe('watershed reports', () => {
       expect(user.public_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       expect(user.public_id).not.toBe('00000000-0000-4000-8000-000000000000');
       const identity = { public_id: user.public_id, username: user.username };
-      expect(registration.body).toEqual(identity);
+      expect(registration.body.success).toBe(true);
+      await agent.get('/api/auth/me').expect(200).expect({ public_id: null, username: null });
+      await signIn(agent, email);
       await agent.get('/api/auth/me').expect(200).expect(identity);
       await agent.post('/api/auth/logout').expect(201);
       await agent.get('/api/auth/me').expect(200).expect({ public_id: null, username: null });
@@ -196,17 +227,22 @@ describe('watershed reports', () => {
   it('keeps anonymous analyses unsaved and isolates saved reports between accounts', async () => {
     const anonymous = await request(app.getHttpServer()).post('/api/watershed/analyze').send({ geometry }).expect(201);
     expect(anonymous.body.report_id).toBeNull();
+    expect(anonymous.body.layers).toEqual(layers);
     await request(app.getHttpServer()).get('/api/watershed/history/1/10').expect(401);
 
     const alice = request.agent(app.getHttpServer());
     await alice.post('/api/auth/register').send({
       username: 'alice', email: 'alice@example.com', password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
+    await signIn(alice, 'alice@example.com');
     const aliceUser = await database.getRepository(UserEntity).findOneByOrFail({ email: 'alice@example.com' });
     await alice.get('/api/auth/me').expect(200).expect({ public_id: aliceUser.public_id, username: 'alice' });
     const saved = await alice.post('/api/watershed/analyze').send({ geometry, name: 'My watershed' }).expect(201);
     const id = saved.body.report_id as number;
     expect(id).toBeGreaterThan(0);
+    expect(saved.body.layers).toEqual(layers);
+    expect((await database.getRepository(ReportEntity).findOneByOrFail({ id })).results).toEqual(results);
+    await alice.get(`/api/watershed/report/${id}/layers`).expect(200).expect(layers);
     const history = await alice.get('/api/watershed/history/1/10').expect(200);
     expect(history.body.reports).toHaveLength(1);
     await alice.post(`/api/watershed/report/${id}/rename`).send({ name: 'Renamed' }).expect(201);
@@ -215,12 +251,15 @@ describe('watershed reports', () => {
     expect(detail.body.geometry).toEqual(geometry);
     expect(detail.body.user_public_id).toBe(aliceUser.public_id);
     expect(detail.body).not.toHaveProperty('user_id');
+    expect(detail.body).not.toHaveProperty('layers');
 
     const bob = request.agent(app.getHttpServer());
     await bob.post('/api/auth/register').send({
       username: 'alice', email: 'bobby@example.com', password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
+    await signIn(bob, 'bobby@example.com');
     await bob.get(`/api/watershed/report/${id}`).expect(404);
+    await bob.get(`/api/watershed/report/${id}/layers`).expect(404);
     await bob.delete(`/api/watershed/report/${id}`).expect(404);
     await alice.delete(`/api/watershed/report/${id}`).expect(200);
     await alice.get(`/api/watershed/report/${id}`).expect(404);
@@ -237,6 +276,7 @@ describe('watershed reports', () => {
     await agent.post('/api/auth/register').send({
       username: 'historypages', email, password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
+    await signIn(agent, email);
     const users = database.getRepository(UserEntity);
     const user = await users.findOneByOrFail({ email });
     const other = await users.findOneByOrFail({ email: testAuthConfig.superadmin.email });
@@ -275,6 +315,7 @@ describe('watershed reports', () => {
       username: 'invalidpages', email: 'invalid-history-pages@example.com',
       password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
+    await signIn(agent, 'invalid-history-pages@example.com');
     for (const path of ['0/10', '-1/10', '1/0', '1/-10', 'abc/10', '1/1.5',
       '9007199254740992/10', '9007199254740991/2']) {
       await agent.get(`/api/watershed/history/${path}`).expect(400);
@@ -287,6 +328,7 @@ describe('watershed reports', () => {
       const server = app.getHttpServer();
       await request(server).get('/api/watershed/history/1/10').set('Cookie', cookie).expect(401);
       await request(server).get('/api/watershed/report/1').set('Cookie', cookie).expect(401);
+      await request(server).get('/api/watershed/report/1/layers').set('Cookie', cookie).expect(401);
       await request(server).delete('/api/watershed/report/1').set('Cookie', cookie).expect(401);
       await request(server).post('/api/watershed/report/1/rename')
         .set('Cookie', cookie).send({ name: 'Renamed' }).expect(401);
@@ -314,6 +356,7 @@ describe('watershed reports', () => {
     await request(server).post('/api/auth/register')
       .send({ ...credentials, email: 'other@example.com' }).expect(201);
     expect(await database.getRepository(UserEntity).countBy({ username: 'newuser' })).toBe(2);
+    await confirm('other@example.com');
     await request(server).post('/api/auth/login')
       .send({ email: 'other@example.com', password: credentials.password }).expect(201);
     await request(server).post('/api/auth/register')
@@ -383,7 +426,8 @@ describe('watershed reports', () => {
     }).expect(201);
     const user = await database.getRepository(UserEntity).findOneByOrFail({ email: 'normalized@example.com' });
     const identity = { public_id: user.public_id, username: 'Test User_1' };
-    expect(registration.body).toEqual(identity);
+    expect(registration.body.success).toBe(true);
+    await confirm(user.email);
     await request(server).post('/api/auth/login').send({
       email: '  Normalized@EXAMPLE.COM  ', password: 'Password123',
     }).expect(201).expect({ ...identity, remainingAttempts: 5 });
@@ -404,8 +448,8 @@ describe('watershed reports', () => {
     await request(app.getHttpServer()).post('/api/auth/login').send(body).expect(400);
   });
 
-  it('rolls back user creation when session persistence fails', async () => {
-    await expect(app.get(AuthRepository).createUserWithSession({
+  it('rolls back user creation when verification token persistence fails', async () => {
+    await expect(app.get(EmailVerificationRepository).createUser({
       username: 'rollbackuser', email: 'rollback@example.com',
       salt: 'a'.repeat(32), password_hash: 'b'.repeat(128),
     }, {
@@ -414,49 +458,48 @@ describe('watershed reports', () => {
     expect(await database.getRepository(UserEntity).countBy({ username: 'rollbackuser' })).toBe(0);
   });
 
-  it('retries registration and login session collisions without overwriting another user', async () => {
+  it('retries login session collisions without overwriting another user', async () => {
     const server = app.getHttpServer();
     const originalToken = '1'.repeat(64);
     const originalHash = createHash('sha256').update(originalToken).digest('hex');
     const owner = request.agent(server);
-    sessionTokens.push(originalToken);
-    const originalRegistration = await owner.post('/api/auth/register').send({
+    await owner.post('/api/auth/register').send({
       username: 'collisionowner', email: 'collisionowner@example.com',
       password: 'Password123', confirmPassword: 'Password123',
+    }).expect(201);
+    await confirm('collisionowner@example.com');
+    sessionTokens.push(originalToken);
+    const originalLogin = await owner.post('/api/auth/login').send({
+      email: 'collisionowner@example.com', password: 'Password123',
     }).expect(201);
     const sessions = database.getRepository(SessionEntity);
     const original = await sessions.findOneByOrFail({ token_hash: originalHash });
 
     const newcomer = request.agent(server);
-    const registrationToken = '2'.repeat(64);
-    sessionTokens.push(originalToken, registrationToken);
-    const registration = await newcomer.post('/api/auth/register').send({
+    await newcomer.post('/api/auth/register').send({
       username: 'collisionnew', email: 'collisionnew@example.com',
       password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
     const user = await database.getRepository(UserEntity).findOneByOrFail({ email: 'collisionnew@example.com' });
+    await confirm(user.email);
     expect(await database.getRepository(UserEntity).countBy({ email: user.email })).toBe(1);
-    expect(await sessions.countBy({ user_id: user.id })).toBe(1);
-    expect((await sessions.findOneByOrFail({
-      token_hash: createHash('sha256').update(registrationToken).digest('hex'),
-    })).user_id).toBe(user.id);
-    await newcomer.get('/api/auth/me').expect(200).expect(registration.body);
+    expect(await sessions.countBy({ user_id: user.id })).toBe(0);
 
     const loginToken = '3'.repeat(64);
     sessionTokens.push(originalToken, loginToken);
-    const login = request.agent(server);
-    await login.post('/api/auth/login').send({ email: user.email, password: 'Password123' })
-      .expect(201).expect({ ...registration.body, remainingAttempts: 5 });
+    const identity = { public_id: user.public_id, username: user.username };
+    await newcomer.post('/api/auth/login').send({ email: user.email, password: 'Password123' })
+      .expect(201).expect({ ...identity, remainingAttempts: 5 });
     expect((await sessions.findOneByOrFail({
       token_hash: createHash('sha256').update(loginToken).digest('hex'),
     })).user_id).toBe(user.id);
-    await login.get('/api/auth/me').expect(200).expect(registration.body);
+    await newcomer.get('/api/auth/me').expect(200).expect(identity);
     expect(await sessions.findOneByOrFail({ token_hash: originalHash })).toEqual(original);
-    await owner.get('/api/auth/me').expect(200).expect(originalRegistration.body);
+    await owner.get('/api/auth/me').expect(200).expect({ public_id: originalLogin.body.public_id, username: originalLogin.body.username });
     expect(sessionTokens).toHaveLength(0);
   });
 
-  it('limits session collision retries and rolls back failed registration without setting cookies', async () => {
+  it('limits login session collision retries without setting cookies', async () => {
     const server = app.getHttpServer();
     const user = await database.getRepository(UserEntity).findOneByOrFail({
       email: testAuthConfig.superadmin.email,
@@ -469,15 +512,6 @@ describe('watershed reports', () => {
     const count = await sessions.countBy({ user_id: user.id });
 
     sessionTokens.push(token, token, token);
-    const registration = await request(server).post('/api/auth/register').send({
-      username: 'collisionfailed', email: 'collisionfailed@example.com',
-      password: 'Password123', confirmPassword: 'Password123',
-    }).expect(503);
-    expect(registration.headers['set-cookie']).toBeUndefined();
-    expect(sessionTokens).toHaveLength(0);
-    expect(await database.getRepository(UserEntity).countBy({ email: 'collisionfailed@example.com' })).toBe(0);
-
-    sessionTokens.push(token, token, token);
     const login = await request(server).post('/api/auth/login').send({
       email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
     }).expect(503);
@@ -487,7 +521,7 @@ describe('watershed reports', () => {
     expect(await sessions.countBy({ user_id: user.id })).toBe(count);
   });
 
-  it('does not retry unrelated unique-constraint errors during session creation', async () => {
+  it('does not retry duplicate account registration', async () => {
     sessionTokens.push('5'.repeat(64), '6'.repeat(64));
     const response = await request(app.getHttpServer()).post('/api/auth/register').send({
       username: 'duplicateseed', email: testAuthConfig.superadmin.email,
@@ -503,6 +537,7 @@ describe('watershed reports', () => {
       .send({
         username: 'expireduser', email: 'expired@example.com', password: 'Password123', confirmPassword: 'Password123',
       }).expect(201);
+    await signIn(agent, 'expired@example.com');
     const user = await database.getRepository(UserEntity).findOneByOrFail({ username: 'expireduser' });
     await database.getRepository(SessionEntity).update(
       { user_id: user.id }, { expires_at: new Date(Date.now() - 1) },
@@ -513,14 +548,18 @@ describe('watershed reports', () => {
 
   it('creates seven-day sessions and revokes only the current session', async () => {
     const server = app.getHttpServer();
-    const started = Date.now();
-    const registration = await request(server).post('/api/auth/register').send({
+    await request(server).post('/api/auth/register').send({
       username: 'sessionuser', email: 'sessionuser@example.com', password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
+    await confirm('sessionuser@example.com');
+    const started = Date.now();
+    const login = await request(server).post('/api/auth/login').send({
+      email: 'sessionuser@example.com', password: 'Password123',
+    }).expect(201);
     const ended = Date.now();
-    const cookies: unknown = registration.headers['set-cookie'];
+    const cookies: unknown = login.headers['set-cookie'];
     if (!Array.isArray(cookies) || typeof cookies[0] !== 'string') {
-      throw new Error('Registration did not return a session cookie.');
+      throw new Error('Login did not return a session cookie.');
     }
     const cookie = cookies[0].split(';')[0];
     expect(cookie).toMatch(/^damage_assessment_session=/);

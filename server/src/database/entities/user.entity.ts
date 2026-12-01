@@ -15,6 +15,9 @@ export class UserEntity {
   @Column({ type: 'varchar', length: 254, unique: true })
   email: string;
 
+  @Column({ type: 'boolean', default: false })
+  email_verified: boolean;
+
   @Column({ type: 'varchar', length: 32 })
   salt: string;
 

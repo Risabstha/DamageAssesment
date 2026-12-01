@@ -25,17 +25,6 @@ export class AuthRepository {
     private readonly dataSource: DataSource,
   ) {}
 
-  async createUserWithSession(userData: NewUser, sessionData: NewSession): Promise<UserEntity> {
-    return this.dataSource.transaction(async (manager) => {
-      const role = await manager.getRepository(RoleEntity).findOneByOrFail({ name: 'user' });
-      const user = await manager.getRepository(UserEntity).save({
-        ...userData, role_id: role.role_id,
-      });
-      await this.insertSession({ ...sessionData, user_id: user.id }, manager);
-      return user;
-    });
-  }
-
   findUserByEmail(email: string) {
     return this.users.findOneBy({ email });         //* finds and return all attributes
   }
@@ -45,7 +34,7 @@ export class AuthRepository {
       const role = await manager.getRepository(RoleEntity).findOneByOrFail({ name: 'superadmin' });
       const users = manager.getRepository(UserEntity);
       await users.createQueryBuilder().insert()
-        .values({ ...userData, role_id: role.role_id })
+        .values({ ...userData, role_id: role.role_id, email_verified: true })
         .orIgnore()
         .execute();
       const user = await users.findOne({
@@ -62,7 +51,7 @@ export class AuthRepository {
       const user = await manager.getRepository(UserEntity).findOne({
         where: { id: userId }, lock: { mode: 'pessimistic_write' },
       });
-      if (!user || user.password_hash !== expectedPasswordHash) throw new CredentialsChangedError();
+      if (!user || !user.email_verified || user.password_hash !== expectedPasswordHash) throw new CredentialsChangedError();
       await this.insertSession({ ...sessionData, user_id: userId }, manager);
     });
   }
@@ -93,7 +82,7 @@ export class AuthRepository {
     });
     if (!session) return null;
     return this.users.findOne({
-      where: { id: session.user_id },
+      where: { id: session.user_id, email_verified: true },
       relations: { role: true },
       select: {
         id: true, public_id: true, username: true, email: true, role_id: true,

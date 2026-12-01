@@ -30,6 +30,8 @@ When started from the server directory, the default data directory is `D:\1 ML p
 
 The map uses OpenStreetMap tiles, so displaying it requires an internet connection and sends the viewed map area to the tile provider. Boundary uploads support GeoJSON and zipped shapefiles, limited to 20 MB compressed and 100 MB unpacked.
 
+`POST /api/watershed/boundary` accepts one multipart `file` and returns `{ geometries }`, one WGS84 Polygon or MultiPolygon per GeoJSON or Shapefile feature (maximum three). MultiPolygon features count as one selection. `POST /api/watershed/analyze` accepts the existing `{ geometry, name }`, `{ geometries, name }` with one to three geometries, or a multipart `file`. For multiple selections, it validates each, then analyzes their common polygonal intersection. Disjoint or edge-only overlaps return HTTP 400. The response and any saved report contain the resulting geometry; original selections are not stored. Invalid geometries are repaired where possible as in single-boundary analysis. Multi-feature Shapefiles are now intersected rather than unioned, and all GeoJSON features are considered rather than just the first.
+
 Printed reports include a regional location map with a marker for the analysis area, as well as the detailed land-cover map. The location map also loads OpenStreetMap tiles when a report is shown.
 
 ## Docker
@@ -49,7 +51,7 @@ docker run --rm -p 3000:3000 --name watershed-server `
 
 Create the local `data` directory first if it does not exist, and adjust the dataset source path as needed. The data mount preserves station snapshots; accounts, sessions and reports are stored in PostgreSQL.
 
-The example connects to PostgreSQL on the Windows host using `host.docker.internal`. For a remote database, use that host instead. The development Compose service also loads `.env` and defaults to `host.docker.internal`; set `DOCKER_DB_HOST` before `docker compose up --build` to override it.
+The example connects to PostgreSQL on the Windows host using `host.docker.internal`. For a remote database, use that host instead. The development Compose service also loads `.env` and defaults to `host.docker.internal`; set `DOCKER_DB_HOST` before `docker compose up --build` to override it. It mounts the datasets read-only at `/data/watershed` (and sets `WATERSHED_DATA_DIR`) from `../../upload/DamageAssesment` relative to the server directory; set `WATERSHED_DATA_HOST_DIR` to use another host folder. Without this mount, analyses fail with "No such file or directory" dataset errors.
 
 Compose reuses its anonymous `/app/node_modules` volume. After changing dependencies, run `docker compose up --detach --build --renew-anon-volumes nest-app` to populate a fresh dependency volume from the new image; rebuilding the image alone does not refresh an existing dependency volume. The source bind mount and PostgreSQL data are unchanged.
 
@@ -67,13 +69,17 @@ The map displays the stations by default; hover a marker or click it for details
 
 River streams are not loaded on initial map display. Enable **River Stream** in the map layers legend, or zoom the map to level 5 or higher to enable it automatically. If enabled below level 5, zoom in to load streams. Turning the layer off disables automatic activation until it is manually enabled again. The server queries the FlatGeobuf spatial index for the visible WGS84 bounding box; recently loaded extents are cached in the browser. At low zoom levels a large extent can return many complete geometries and take time to load. Click a stream to highlight it and open the stream panel with its name, waterway type and ID; clicks within a few pixels of a thin stream are accepted. The panel slider creates a buffer from 50 m to 5 km around the selected stream. The server calculates it in meters with a local equidistant projection (`GET /api/watershed/river-streams/:id/buffer?distance=500`). Choose **Use as boundary** to make the buffer the analysis boundary. Printed reports show the analysis boundary and land-cover overlay; river streams and buffer previews are hidden.
 
+## Analysis map layers
+
+`POST /api/watershed/analyze` also returns `layers`: the building footprints (one MultiPolygon, coordinates rounded to 6 decimals) and ward boundaries (a FeatureCollection, rounded to 5 decimals) intersecting the boundary. Each ward feature has `district`, `municipality`, `ward_number`, and `area_km2`, `buildings` and `population` for the ward's overlap with the analysis boundary. Area is calculated from that overlap; counts include whole footprints and population cells that intersect it, so a feature crossing wards can be counted in more than one ward. A statistic that cannot be calculated contains `{ error }`. Each layer has `limit`, `exceeded` and its geometry. Above 30,000 buildings or 300 wards, `exceeded` is true and the geometry is `null`; building and ward statistics in `results` remain complete. A failed layer returns `{ error }`. Layers are not stored with reports; owners reload them from the datasets with `GET /api/watershed/report/:id/layers` (401 when signed out, 404 for another user's report).
+
 ## Accounts and reports
 
 Accounts are new and separate from Django; existing Django users and reports are not migrated. Registration requires `username`, `email`, `password` and matching `confirmPassword`. Usernames are trimmed, must be 3-50 characters and may contain ASCII letters, numbers, underscores and ordinary spaces (not tabs or newlines); different accounts may share a username. Emails are trimmed, normalized to lowercase, limited to 254 characters and must be unique. New passwords must be 8-256 characters, contain uppercase and lowercase letters and a number, and contain no whitespace. Duplicate emails return HTTP 409. The username uniqueness migration preserves existing accounts; reverting it requires resolving duplicate usernames first.
 
-Login now requires email and password, not username. Email is normalized identically to registration. Passwords are verified exactly as submitted, without trimming or applying registration strength rules. Malformed input returns HTTP 400; unknown emails and incorrect passwords return HTTP 401 unless a rate limit is reached. Registration email verification is not implemented.
+Login requires email and password, not username. Email is normalized identically to registration. Passwords are verified exactly as submitted, without trimming or applying registration strength rules. Malformed input returns HTTP 400; unknown emails and incorrect passwords return HTTP 401 unless a rate limit is reached. Correct credentials for an unverified account return HTTP 403 with `EMAIL_UNVERIFIED`.
 
-Each account has a database-generated, unique UUID `public_id`. The migration assigns public IDs to existing users without changing their internal IDs, passwords, sessions or report ownership. Registration and login return `{ public_id, username }`; `/api/auth/me` returns the same fields, both null when signed out. Report details expose `user_public_id` instead of the internal `user_id`; report IDs themselves are unchanged. Internal user IDs remain server-only and are still used for foreign keys and ownership checks. Public IDs are identifiers, not authentication credentials.
+Each account has a database-generated, unique UUID `public_id`. The migration assigns public IDs to existing users without changing their internal IDs, passwords, sessions or report ownership. Login returns `{ public_id, username, remainingAttempts }`; `/api/auth/me` returns `{ public_id, username }`, both null when signed out. Report details expose `user_public_id` instead of the internal `user_id`; report IDs themselves are unchanged. Internal user IDs remain server-only and are still used for foreign keys and ownership checks. Public IDs are identifiers, not authentication credentials.
 
 New accounts always receive the `user` role, regardless of submitted `role` or `role_id`; only trusted server-side administration should assign `admin` or `superadmin`. Roles do not override report ownership. Anonymous users can analyze and print; sign in and choose **Save report** to rerun and save an anonymous analysis. Signed-in analyses are saved automatically. Reports can be opened, renamed, deleted and printed.
 
@@ -81,9 +87,9 @@ Private report routes use `AuthGuard` to validate the `damage_assessment_session
 
 Report history uses `GET /api/watershed/history/:page/:limit` with 1-based pages and positive safe-integer parameters. The client sets `limit` to 10 and changes `page` to navigate. Results are newest first and restricted to the authenticated account, returning `{ reports, page, limit, total, totalPages }`. Empty accounts have `totalPages: 0`; a page past the end returns an empty `reports` array. Invalid parameters or unsafe offsets return HTTP 400. The former unpaginated `/api/watershed/history` route has been replaced.
 
-`AuthRepository` owns authentication database queries and the transaction that creates a user and their first session. `AuthService` handles credentials, password hashing and authentication decisions. `SessionService` handles session creation, token validation, revocation and cookies. Sessions expire after seven days; expired tokens are rejected immediately.
+`AuthRepository` owns authentication database queries; `EmailVerificationRepository` creates users and verification tokens transactionally. `AuthService` handles credentials, password hashing and authentication decisions. `SessionService` handles session creation, token validation, revocation and cookies. Sessions expire after seven days; expired tokens are rejected immediately.
 
-Session creation uses insert-only persistence so a token-hash collision cannot overwrite another user's session. Registration and login retry collisions with fresh random tokens, up to three total attempts; exhausting those attempts returns HTTP 503 without setting a session cookie. Registration retries the whole user/session transaction after rollback. Other database errors are not retried.
+Session creation uses insert-only persistence so a token-hash collision cannot overwrite another user's session. Login retries collisions with fresh random tokens, up to three total attempts; exhausting those attempts returns HTTP 503 without setting a session cookie. Other database errors are not retried.
 
 `SessionCleanupService` uses `@nestjs/schedule` to delete expired sessions every six hours, at 00:00, 06:00, 12:00 and 18:00 UTC. Cleanup does not delete active sessions and no longer runs during each login or registration. Overlapping cleanup runs are skipped within an application instance, and the Nest scheduler logs failures.
 
@@ -92,6 +98,22 @@ Authentication also requires the existing lowercase `.env` keys `pepper`, `super
 New passwords, including newly provisioned superadmin passwords, use HMAC-SHA-256 keyed by the server-only pepper before Argon2id. Hashing and verification are asynchronous. Argon2id uses a random 16-byte salt, 19 MiB of memory, two iterations, parallelism one and a 32-byte hash. Its encoded hash contains the salt and parameters; the existing `salt` column also retains the salt as hex. Encoded hashes fit the existing 128-character `password_hash` column, so no schema change is needed.
 
 Only Argon2id passwords can be verified. Existing scrypt accounts, including an already-provisioned superadmin, must use the password-reset flow before signing in again; startup does not silently reset their credentials. Unsupported hashes are not verified, including for unchanged-password comparisons during a reset. There is no password-version field or legacy hashing fallback. The pepper is never stored in PostgreSQL or sent to the client. Use a high-entropy pepper (for example, 32 random bytes) and keep a secure backup separately from the database. Do not change or lose it: password resets would be required. The historical metadata-removal migration preserves peppered hashes and refuses to proceed if any unpeppered accounts still need password resets. Missing authentication configuration fails startup rather than falling back to unpeppered hashing.
+
+### Email verification
+
+Set `FRONTEND_URL` in the ignored server `.env` to the frontend origin, for example `http://localhost:5173` locally. It must be an HTTPS origin in production and must not contain a path, query, credentials or fragment. Configure the Redis and email variables described below. The verification email uses the same Nodemailer transport as password reset.
+
+TypeORM applies the email-verification migration automatically at startup (`migrationsRun: true`, `synchronize: false`); back up the database before deploying. It marks existing users verified to preserve their logins and sessions; new users default to unverified. Trusted bootstrap superadmins are verified. The token table contains only SHA-256 hashes, expiration, creation and usage times, with a foreign key to the user. Tokens expire after 30 minutes. Verification and token consumption are transactional and single-use; resending invalidates earlier unused tokens. Do not log full verification URLs or tokens in application, proxy, access or analytics logs.
+
+| Endpoint | JSON body | Behavior |
+| --- | --- | --- |
+| `POST /api/auth/register` | `{ username, email, password, confirmPassword }` | Creates an unverified account and emails a link; returns HTTP 201 without a session. |
+| `POST /api/auth/verify-email` | `{ token }` | Confirms a valid link (HTTP 200); expired and invalid/used links return HTTP 400 with `VERIFICATION_EXPIRED` or `VERIFICATION_INVALID`. |
+| `POST /api/auth/resend-verification` | `{ email }` | Returns the same HTTP 200 response for eligible, unknown and verified addresses; only eligible accounts receive a new link. |
+
+If registration email delivery fails, HTTP 503 explains that the account was created and a new link can be requested. Resend delivery failures are logged without the link and return the same generic response; retry later. Redis failures return HTTP 503. Existing duplicate registration behavior returns HTTP 409.
+
+To test end to end, start PostgreSQL, Redis, the server and client with working mail configuration. Register with an accessible email address and confirm that no session is created and login requests verification. Open the received link: loading it must not verify the account. Click **Confirm email**, then sign in. Reusing the link must fail. Request a new link for another unverified account and confirm that the old link no longer works; links expire after 30 minutes. For development, run the focused integration suite with `pnpm exec vitest run --config vitest.config.e2e.ts test/email-verification.e2e-spec.ts` from the server directory; it uses an isolated PostgreSQL schema and a fake mail transport.
 
 ### Forgotten passwords
 
@@ -123,6 +145,9 @@ Invalid input returns HTTP 400 before consuming a token. Once an authorized rese
 | `userLoginRateLimiter` | 15 failed requests/IP in a fixed 10-minute window. Successful responses are removed from the counter; in-flight requests temporarily count. |
 | `userRegisterRateLimiter` | 15 requests/IP in a fixed 30-minute window, including successful registration. |
 | `userForgetPasswordRateLimiter` | 15 requests/IP in one shared 30-minute bucket across `forgetPassword`, `resendOTP`, `verifyOTP` and `resetPassword`. |
+| `userVerifyEmailRateLimiter` | 15 verification requests/IP per 30 minutes. |
+| `userResendVerificationRateLimiter` | 15 resend requests/IP per 30 minutes. |
+| `verificationResendRateLimiter` | Five resend requests per normalized email; the sixth locks requests for 30 minutes. Unknown and verified addresses count identically. |
 | `accountRateLimiter` | Five incorrect logins for a normalized email lock login for 10 minutes. Unknown emails follow the same counting behavior. Before locking, the failure counter expires after 10 minutes of inactivity; successful login clears it. |
 
 IP limits reject request 16; account login locks on failure five. Active account locks cannot be cleared by a concurrent successful-login request or extended by further blocked attempts. Redis increments and lock decisions are atomic and shared across application instances. HTTP 429 includes `Retry-After` in seconds; IP limiters also send standard `RateLimit`/`RateLimit-Policy` headers, not legacy `X-RateLimit-*` headers. Redis failures return HTTP 503 instead of disabling protection.

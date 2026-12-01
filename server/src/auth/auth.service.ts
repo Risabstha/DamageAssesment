@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   HttpException,
@@ -18,6 +19,7 @@ import { PasswordService } from './password.service.js';
 import { normalizeEmail, validatePassword } from './auth.validation.js';
 import { accountLoginAttemptLimit, RateLimitService } from '../common/middleware/rateLimit.middleware.js';
 import type { LockStatus } from '../common/middleware/rateLimit.middleware.js';
+import { EmailVerificationService } from './email-verification.service.js';
 
 export type { AuthUser } from './session.service.js';
 
@@ -29,6 +31,7 @@ export class AuthService implements OnApplicationBootstrap {
     private readonly sessionService: SessionService,
     private readonly passwords: PasswordService,
     private readonly rates: RateLimitService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -125,14 +128,10 @@ export class AuthService implements OnApplicationBootstrap {
   }
 
 
-  //? Registers new user (phase 1)
-  async register(body: unknown, res: Response) {
+  async register(body: unknown) {
     const { username, email, password } = this.registrationCredentials(body);
     try {
-      return await this.sessionService.createForNewUser(
-        { username, email, ...await this.passwords.createHash(password) },
-        res,
-      );
+      return await this.emailVerification.register({ username, email, ...await this.passwords.createHash(password) });
     } catch (error: unknown) {
       if (
         error instanceof QueryFailedError &&
@@ -169,6 +168,9 @@ export class AuthService implements OnApplicationBootstrap {
       });
     }
     this.requireAccountUnlocked(await account.clearFailedAttempts(email));
+    if (!user.email_verified) {
+      throw new ForbiddenException({ message: 'Please verify your email before signing in.', code: 'EMAIL_UNVERIFIED' });
+    }
     await this.sessionService.createSession(user.id, res, user.password_hash);
     return { public_id: user.public_id, username: user.username, remainingAttempts: accountLoginAttemptLimit };
   }

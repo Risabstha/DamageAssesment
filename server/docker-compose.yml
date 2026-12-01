@@ -10,6 +10,7 @@ services:
     volumes:
       - .:/app
       - /app/node_modules
+      - "${WATERSHED_DATA_HOST_DIR:-../../upload/DamageAssesment}:/data/watershed:ro"
     command: pnpm run start:dev
     depends_on:
       redis:
@@ -22,6 +23,7 @@ services:
       REDIS_HOST: "${DOCKER_REDIS_HOST:-redis}"
       REDIS_PORT: "${DOCKER_REDIS_PORT:-6379}"
       CHOKIDAR_USEPOLLING: "true"
+      WATERSHED_DATA_DIR: /data/watershed
 
 
       # docker compose up --build 

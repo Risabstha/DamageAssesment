@@ -54,7 +54,7 @@ describe('user rate limits', () => {
   });
 
   beforeEach(() => {
-    for (const category of ['user-login', 'user-register', 'user-forget-password']) key(category, '127.0.0.1');
+    for (const category of ['user-login', 'user-register', 'user-forget-password', 'user-verify-email', 'user-resend-verification']) key(category, '127.0.0.1');
     key('account-login', config.superadmin.email);
   });
 
@@ -102,6 +102,31 @@ describe('user rate limits', () => {
     await setTimeout(20);
     await request(app.getHttpServer()).post('/api/auth/verifyOTP').send({ email: 123 }).expect(400);
     expect(await store.client.get(bucket)).toBe('1');
+  });
+
+  it('limits verification and resend independently by IP', async () => {
+    for (const path of ['verify-email', 'resend-verification']) {
+      for (let attempt = 0; attempt < 15; attempt++) {
+        await request(app.getHttpServer()).post(`/api/auth/${path}`).send({}).expect(400);
+      }
+      const blocked = await request(app.getHttpServer()).post(`/api/auth/${path}`).send({}).expect(429);
+      expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    }
+    await request(app.getHttpServer()).post('/api/auth/register').send({}).expect(400);
+  });
+
+  it('limits resend requests per normalized email without revealing account existence', async () => {
+    const email = 'resend-rate-unknown@example.com';
+    const bucket = key('verification-resend-email', email);
+    const responses = await Promise.all(Array.from({ length: 5 }, () =>
+      request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email: ` ${email.toUpperCase()} ` })));
+    expect(responses.map(response => response.status)).toEqual([200, 200, 200, 200, 200]);
+    const blocked = await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }).expect(429);
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    expect(await store.client.pTTL(bucket)).toBeGreaterThan(0);
+    await store.client.pExpire(bucket, 1);
+    await setTimeout(20);
+    await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }).expect(200);
   });
 
   it('skips successful logins but blocks failed IP attempt 16 across different accounts', async () => {
