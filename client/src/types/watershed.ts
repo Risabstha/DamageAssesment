@@ -10,7 +10,7 @@ export type Results = {
   lulc_overlay: { image: string; bounds: [[number, number], [number, number]] } | AnalysisError | null
 }
 
-export type Report = { id: number; name: string; area_km2: number; created_at: string }
+export type Report = { id: number; public_id: string; name: string; area_km2: number; created_at: string }
 export type ReportHistory = { reports: Report[]; page: number; limit: number; total: number; totalPages: number }
 export type WardProperties = {
   district: string
@@ -28,4 +28,4 @@ export type MapLayers = {
   wards: { limit: number; exceeded: boolean; boundaries: WardBoundaries | null } | AnalysisError
 }
 export type ReportDetail = Report & { user_public_id: string; geometry: Geometry; results: Results }
-export type AnalysisResponse = { results: Results; geometry: Geometry; report_id: number | null; layers: MapLayers }
+export type AnalysisResponse = { results: Results; geometry: Geometry; report_id: number | null; report_public_id: string | null; layers: MapLayers }

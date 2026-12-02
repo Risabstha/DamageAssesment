@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import type { Geometry } from "../types/watershed";
+import { createBaseMap } from "../utils/watershed/baseMap";
+import MapAttribution from "./watershed/MapAttribution";
 
 export default function ReportLocationMap({
   geometry,
@@ -30,10 +32,7 @@ export default function ReportLocationMap({
       fadeAnimation: false,
     });
     map.fitBounds(bounds, { maxZoom: 8, padding: [25, 25], animate: false });
-    const tiles = L.tileLayer(
-      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { maxZoom: 19 },
-    );
+    const tiles = createBaseMap("osm");
     tiles.on("loading", () => setTileError(false));
     tiles.on("tileerror", () => setTileError(true));
     tiles.addTo(map);
@@ -70,7 +69,7 @@ export default function ReportLocationMap({
           connection before printing.
         </p>
       )}
-      <div className="invisible fixed top-0 left-[-10000px] w-screen print:visible print:static print:w-full print:break-inside-avoid print:[&_.leaflet-control-container]:hidden">
+      <div className="w-full print:break-inside-avoid print:[&_.leaflet-control-container]:hidden">
         <h2 className="mb-3 text-[.85rem] font-bold tracking-[.07em] uppercase">
           Regional location
         </h2>
@@ -80,7 +79,7 @@ export default function ReportLocationMap({
           aria-label="Regional location map"
         />
         <p className="mt-1 text-[.75rem] leading-[1.5]">
-          Red marker: analysis area. Map data © OpenStreetMap contributors.
+          Red marker: analysis area. <MapAttribution baseMap="osm" />.
         </p>
       </div>
     </>

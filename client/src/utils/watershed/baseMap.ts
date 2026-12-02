@@ -16,8 +16,11 @@ export function createBaseMap(baseMap: BaseMap) {
           attribution: baseMapAttribution.satellite,
         },
       )
-    : L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    : L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
-        attribution: baseMapAttribution.osm,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        referrerPolicy: "strict-origin",
+        updateWhenIdle: true,
+        keepBuffer: 0,
       });
 }

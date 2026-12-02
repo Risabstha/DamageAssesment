@@ -24,6 +24,7 @@ import { extractGeometry } from "../../utils/geometry";
 import { createBaseMap } from "../../utils/watershed/baseMap";
 import type { BaseMap } from "../../utils/watershed/baseMap";
 import Legend from "./Legend";
+import MapAttribution from "./MapAttribution";                        //* when using OpenStreetMap data, you must provide proper attribution.
 import RiverStreamPanel from "../river_stream/RiverStreamPanel";
 import HydrologyStationDetails from "../stations/HydrologyStationDetails";
 import { useRiverBuffer } from "../../hooks/useRiverBuffer";
@@ -495,6 +496,11 @@ const Map = forwardRef<MapHandle, Props>(function Map(
         ref={mapElement}
         aria-label="Damage Assessment boundary map"
       />
+
+      {/* when using OpenStreetMap data, you must provide proper attribution. */}
+      <p className="hidden text-xs print:block">
+        <MapAttribution baseMap={baseMap} />
+      </p>
       {stationDetails.map(({ station, stale, tooltip, popup }) => (
         <HydrologyStationPortals
           key={station.id}

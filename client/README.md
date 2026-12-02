@@ -23,6 +23,14 @@ Use **Preview / print** on the results to review a designed report before openin
 
 The map's **Map layers** panel offers **OpenStreetMap** (the default) and **Satellite** (Esri World Imagery) base maps. Switching base maps preserves the selected boundary, land-cover overlay, rivers, and hydrology stations. Both base maps require an internet connection.
 
+### OpenStreetMap tile usage
+
+Follow the [OSMF Tile Usage Policy](https://operations.osmfoundation.org/policies/tiles/) when using the standard OSM base map. Tiles load directly from `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, using the browser's normal User-Agent and HTTP cache. Origin-only referrers identify the site without exposing URL paths or verification-token query parameters; deployment headers must not override this with `no-referrer` or `same-origin`.
+
+OSM attribution links to its copyright page and remains visible in the interactive map, report preview and printed report. The map panel includes **Report a map issue**. Tile requests are limited to the displayed viewport, with loading deferred until panning stops and no offscreen tile buffer. Do not add bulk downloads, offline tile archives, cache-busting or tile prefetching. The regional location component displays its map rather than loading a hidden print-only map.
+
+OSM's public tile service is best-effort, with no SLA; use a suitable alternative or self-hosted service for heavy traffic or offline requirements. The satellite layer uses Esri's separate terms. Publish a contact address when deploying the application.
+
 River streams are off by default and load only when **River Stream** is checked (at zoom level 5 or higher). Panning or zooming refreshes streams only while enabled. Unchecking the layer cancels pending loading and hides the streams.
 
 After an analysis, **Building footprints** and **Ward boundaries** toggles appear in the panel; both are shown by default. Hover over a ward to see its area, buildings and population within the selected boundary. Buildings and population cells touching multiple wards can count in each; the ward areas in the results list describe whole wards. Opening a saved report reloads these layers from the server, showing a loading message meanwhile. Above 30,000 buildings or 300 wards, the layer is not drawn and the panel asks for a smaller area; a failed layer or statistic shows its error. Clearing or changing the boundary removes them. They are not included in printed reports.
@@ -46,7 +54,7 @@ The API client uses the existing session cookie and request-verification header;
 
 **Sign in** and **Create account** open a dark authentication modal. Login uses email/password and shows remaining account attempts and retry delays from the API. Registration sends an email verification link without signing in. The `/verify-email` page requires an explicit **Confirm email** click, displays success or errors, and offers a new link when needed; users then sign in normally. The modal also offers resend after registration or an unverified login. **Forgot password?** requests a code, accepts six digits (including paste), verifies them, and submits the new password with the one-time reset token. Reset tokens stay only in component memory and are cleared on close, navigation or reset. OTP resend waits 150 seconds because an unexpired request is not replaced. Reset authorization lasts five minutes; failed reset submissions require a new code. Successful resets return to sign-in and do not automatically create a session.
 
-Auth responses identify users with a UUID `public_id`, not their internal database ID. Report details expose the owner's UUID as `user_public_id`; report IDs remain numeric.
+Auth responses identify users with a UUID `public_id`, not their internal database ID. Report history and details include a report `public_id`; analysis returns it as `report_public_id` for saved reports. Details also expose the owner's UUID as `user_public_id`. Existing report routes continue to use numeric IDs.
 
 
 ## River stream display:

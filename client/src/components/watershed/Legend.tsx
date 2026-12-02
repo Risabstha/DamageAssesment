@@ -73,6 +73,9 @@ export default function Legend({ baseMap, onBaseMapChange, baseMapError, state, 
           <AnalysisLayerToggle label="Ward boundaries" swatch="w-[18px] border-t-2 border-dashed border-[#343a40]" layer={analysisLayers.wards} />
         </>
       )}
+      <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener" className="text-[.72rem] underline">
+        Report a map issue
+      </a>
     </div>
   )
 }

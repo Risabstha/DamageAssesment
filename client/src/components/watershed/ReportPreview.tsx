@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import type { Geometry, Results } from "../../types/watershed";
-import { baseMapAttribution, createBaseMap } from "../../utils/watershed/baseMap";
+import { createBaseMap } from "../../utils/watershed/baseMap";
 import type { BaseMap } from "../../utils/watershed/baseMap";
 import Button from "../common/Button";
 import ResultSummary from "./ResultSummary";
+import MapAttribution from "./MapAttribution";
 
 type Props = {
   geometry: Geometry;
@@ -124,7 +125,7 @@ function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
         <div ref={element} aria-label="Report land-cover map" className="mx-auto overflow-hidden rounded-lg border border-[#dce5e8]" />
       </div>
       <p className="mt-1 text-center text-xs text-[#60777d]">
-        <a href="https://leafletjs.com">Leaflet</a> | {baseMapAttribution[baseMap]}
+        <a href="https://leafletjs.com">Leaflet</a> | <MapAttribution baseMap={baseMap} />
       </p>
       <p className="mt-2 text-xs text-[#60777d]">Red outline: analysis boundary. Land-cover colors correspond to the legend below.</p>
     </>
