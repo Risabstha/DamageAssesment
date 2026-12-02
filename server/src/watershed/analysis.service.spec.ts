@@ -116,6 +116,20 @@ describe('watershed map layers', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it('uses the dataset mount instead of an inherited Windows DATA_PATH', () => {
+    const previousPath = process.env.DATA_PATH;
+    process.env.DATA_PATH = 'Z:\\missing-host-datasets';
+    try {
+      const mounted = new AnalysisService();
+      const layers = mounted.mapLayers(mounted.validate(nearby));
+      expect(layers.buildings).not.toHaveProperty('error');
+      expect(layers.wards).not.toHaveProperty('error');
+    } finally {
+      if (previousPath === undefined) delete process.env.DATA_PATH;
+      else process.env.DATA_PATH = previousPath;
+    }
+  });
+
   it('returns intersecting footprints and ward boundaries with rounded coordinates, apart from the statistics', () => {
     const { results, layers } = analysis.analyze(analysis.validate(nearby));
     expect(results.buildings).toEqual({

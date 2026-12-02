@@ -1,8 +1,8 @@
 import { BadRequestException, HttpException, Inject, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
-import { AUTH_CONFIG } from './auth.config.js';
-import type { AuthConfig } from './auth.config.js';
-import { normalizeEmail, validatePassword } from './auth.validation.js';
+import { AUTH_CONFIG } from '../config/auth.config.js';
+import type { AuthConfig } from '../config/auth.config.js';
+import type { EmailInput, OtpInput, ResetInput } from '../common/pipes/auth.pipes.js';
 import { AuthRepository, CredentialsChangedError } from './auth.repository.js';
 import { PasswordService } from './password.service.js';
 import { PasswordResetStore } from './password-reset.store.js';
@@ -21,8 +21,7 @@ export class PasswordResetService {
   ) {}
 
   //? Requests a one-time password (OTP) for password reset and sends it to the user's email if the account exists.
-  async requestOTP(body: unknown) {
-    const email = this.emailFromBody(body);
+  async requestOTP({ email }: EmailInput) {
     const user = await this.repository.findUserByEmail(email);
     const otp = randomInt(100000, 1000000).toString();                  //* Generates 6 digit random number as OTP
     const challenge = {
@@ -47,14 +46,9 @@ export class PasswordResetService {
     };
   }
 
-  async verify(body: unknown) {
-    const email = this.emailFromBody(body);
-    if (!body || typeof body !== 'object' || !('otp' in body) ||
-        typeof body.otp !== 'string' || !/^\d{6}$/.test(body.otp.trim())) {
-      throw new BadRequestException('OTP must contain exactly six digits.');
-    }
+  async verify({ email, otp }: OtpInput) {
     const resetToken = randomBytes(32).toString('hex');
-    const result = await this.store.verify(this.emailKey(email), this.otpHash(email, body.otp.trim()), this.hash(resetToken));
+    const result = await this.store.verify(this.emailKey(email), this.otpHash(email, otp), this.hash(resetToken));
     if (result.status === 2) {
       throw new HttpException({
         statusCode: 429, message: 'Too many incorrect OTP attempts. Wait for the code to expire.',
@@ -65,16 +59,8 @@ export class PasswordResetService {
     return { success: true, resetToken, expiresIn: 300 };
   }
 
-  async reset(body: unknown) {
-    const email = this.emailFromBody(body);
-    if (!body || typeof body !== 'object' ||
-        !('resetToken' in body) || typeof body.resetToken !== 'string' || !/^[0-9a-f]{64}$/.test(body.resetToken) ||
-        !('newPassword' in body) || typeof body.newPassword !== 'string' || !body.newPassword ||
-        !('confirmPassword' in body) || typeof body.confirmPassword !== 'string' || !body.confirmPassword) {
-      throw new BadRequestException('A reset token, newPassword and confirmPassword are required.');
-    }
-    const password = validatePassword(body.newPassword, body.confirmPassword);
-    const grant = await this.store.consume(this.emailKey(email), this.hash(body.resetToken));
+  async reset({ email, resetToken, newPassword: password }: ResetInput) {
+    const grant = await this.store.consume(this.emailKey(email), this.hash(resetToken));
     if (!grant) throw new UnauthorizedException('Invalid or expired reset token.');
     const user = await this.repository.findUserByEmail(email);
     if (!user || user.public_id !== grant.publicId || this.hash(user.password_hash) !== grant.passwordFingerprint) {
@@ -101,13 +87,6 @@ export class PasswordResetService {
       success: true, notificationSent,
       message: 'Password reset successfully. Sign in with your new password.',
     };
-  }
-
-  private emailFromBody(body: unknown): string {
-    if (!body || typeof body !== 'object' || !('email' in body)) {
-      throw new BadRequestException('A valid email address is required.');
-    }
-    return normalizeEmail(body.email);
   }
 
   //? emailKey :-  gives the email a hidden label for Redis.

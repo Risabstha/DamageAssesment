@@ -61,7 +61,7 @@ function polygons(geometry: Geometry, decimals: number): PolygonCoordinates[] {
 @Injectable()
 export class AnalysisService {
   private readonly logger = new Logger(AnalysisService.name);
-  private readonly dataDir = resolve(process.env.WATERSHED_DATA_DIR || '../../upload/DamageAssesment');
+  private readonly dataDir = resolve(process.env.WATERSHED_DATA_DIR || process.env.DATA_PATH || '../../upload/DamageAssesment/data');
 
   validate(input: unknown): Geometry {
     let value = input;

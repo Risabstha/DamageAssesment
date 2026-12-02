@@ -8,7 +8,7 @@ import type { SendMailOptions } from 'nodemailer';
 import { createHmac, randomUUID, scryptSync } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import { AppModule } from '../src/app.module.js';
-import { AUTH_CONFIG } from '../src/auth/auth.config.js';
+import { AUTH_CONFIG } from '../src/config/auth.config.js';
 import { PASSWORD_RESET_CONFIG } from '../src/auth/password-reset.config.js';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from '../src/auth/password-reset-mail.service.js';
 import { PasswordResetStore } from '../src/auth/password-reset.store.js';

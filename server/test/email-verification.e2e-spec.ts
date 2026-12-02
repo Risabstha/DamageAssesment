@@ -7,14 +7,18 @@ import type { SendMailOptions } from 'nodemailer';
 import type { DataSource } from 'typeorm';
 import { createHash } from 'node:crypto';
 import { AppModule } from '../src/app.module.js';
-import { AUTH_CONFIG } from '../src/auth/auth.config.js';
+import { AUTH_CONFIG } from '../src/config/auth.config.js';
 import { PASSWORD_RESET_CONFIG } from '../src/auth/password-reset.config.js';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from '../src/auth/password-reset-mail.service.js';
 import { PasswordResetStore } from '../src/auth/password-reset.store.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
+import { AuthService } from '../src/auth/auth.service.js';
+import { EmailVerificationService } from '../src/auth/email-verification.service.js';
+import { PasswordResetService } from '../src/auth/password-reset.service.js';
 import { UserEntity } from '../src/database/entities/user.entity.js';
 import { SessionEntity } from '../src/database/entities/session.entity.js';
 import { EmailVerificationTokenEntity } from '../src/database/entities/email-verification-token.entity.js';
+import { AddEmailVerification1796018400000 } from '../src/database/migrations/1796018400000-add-email-verification.js';
 import { AnalysisService } from '../src/watershed/analysis.service.js';
 import { StationService } from '../src/station/station.service.js';
 import { createTestDatabase, closeTestDatabase, testAuthConfig, testPasswordResetConfig, testRateLimits } from './postgres.js';
@@ -60,6 +64,28 @@ describe('email verification', () => {
   afterAll(async () => {
     if (database) await closeTestDatabase(database);
     if (app) await app.close();
+  });
+
+  it('rejects invalid authentication inputs before calling services', async () => {
+    const auth = app.get(AuthService);
+    const verification = app.get(EmailVerificationService);
+    const reset = app.get(PasswordResetService);
+    const spies = [
+      vi.spyOn(auth, 'register'), vi.spyOn(auth, 'login'),
+      vi.spyOn(verification, 'verify'), vi.spyOn(verification, 'resend'),
+      vi.spyOn(reset, 'requestOTP'), vi.spyOn(reset, 'verify'), vi.spyOn(reset, 'reset'),
+    ];
+    try {
+      for (const [path, body] of [
+        ['register', {}], ['login', {}], ['verify-email', { token: 'invalid' }],
+        ['resend-verification', {}], ['forgetPassword', {}], ['resendOTP', {}],
+        ['verifyOTP', { email: 'test@example.com', otp: 'bad' }],
+        ['resetPassword', { email: 'test@example.com', resetToken: 'bad' }],
+      ] as const) {
+        await request(app.getHttpServer()).post(`/api/auth/${path}`).send(body).expect(400);
+      }
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    } finally { spies.forEach(spy => spy.mockRestore()); }
   });
 
   it('creates an unverified account with a hashed expiring token and only permits login after confirmation', async () => {
@@ -166,20 +192,22 @@ describe('email verification', () => {
 
   it('migrates existing users as verified while defaulting new accounts to unverified', async () => {
     const legacy = await createTestDatabase();
+    const runner = legacy.createQueryRunner();
     try {
-      await legacy.undoLastMigration();
+      const migration = new AddEmailVerification1796018400000();
+      await migration.down(runner);
       const schema = legacy.options.type === 'postgres' ? legacy.options.schema : undefined;
       if (!schema?.startsWith('test_')) throw new Error('Expected isolated test schema.');
       const prefix = `"${schema}"`;
       await legacy.query(`INSERT INTO ${prefix}.users (username, email, salt, password_hash, role_id)
         SELECT 'legacy', 'legacy@example.com', 'salt', 'hash', role_id FROM ${prefix}.roles WHERE name = 'user'`);
-      await legacy.runMigrations();
+      await migration.up(runner);
       await legacy.query(`INSERT INTO ${prefix}.users (username, email, salt, password_hash, role_id)
         SELECT 'new', 'new@example.com', 'salt', 'hash', role_id FROM ${prefix}.roles WHERE name = 'user'`);
       const rows: { email: string; email_verified: boolean }[] = await legacy.query(
         `SELECT email, email_verified FROM ${prefix}.users ORDER BY email`,
       );
       expect(rows).toEqual([{ email: 'legacy@example.com', email_verified: true }, { email: 'new@example.com', email_verified: false }]);
-    } finally { await closeTestDatabase(legacy); }
+    } finally { await runner.release(); await closeTestDatabase(legacy); }
   });
 });

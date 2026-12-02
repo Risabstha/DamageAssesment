@@ -16,12 +16,14 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import { AuthService } from '../auth/auth.service.js';
-import { AuthGuard } from '../auth/guards/auth/auth.guard.js';
-import type { AuthenticatedRequest } from '../auth/guards/auth/auth.guard.js';
+import { AuthGuard } from '../common/guards/auth/auth.guard.js';
+import type { AuthenticatedRequest } from '../common/guards/auth/auth.guard.js';
 import { AnalysisService } from './analysis.service.js';
 import { UploadService } from './upload.service.js';
 import { RiverStreamsService } from './river-streams.service.js';
 import { ReportsService } from './reports.service.js';
+import { AnalysisInputPipe, HistoryParamsPipe, RenameReportPipe } from './report.pipes.js';
+import type { AnalysisInput, HistoryInput, RenameInput } from './report.pipes.js';
 
 @Controller('api/watershed')
 export class WatershedController {
@@ -49,28 +51,25 @@ export class WatershedController {
     FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }),
   )
   async analyze(
-    @Body() body: unknown,
+    @Body(AnalysisInputPipe) body: AnalysisInput,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Req() req: Request,
   ) {
-    if (!body || typeof body !== 'object')
-      throw new BadRequestException('Missing request body.');
-    const name =
-      'name' in body && typeof body.name === 'string'
-        ? body.name.trim().slice(0, 200)
-        : '';
     const boundaries = file
       ? this.upload.parse(file)
-      : this.analysis.validateBoundaries('geometries' in body ? body.geometries : 'geometry' in body ? body.geometry : undefined);
+      : this.analysis.validateBoundaries(body.boundary);
     const geometry = this.analysis.intersection(boundaries);
     const { results, layers } = this.analysis.analyze(geometry);
     const geojson: unknown = JSON.parse(geometry.toJSON());
     const user = await this.auth.current(req);
     let report_id: number | null = null;
+    let report_public_id: string | null = null;
     if (user) {
-      report_id = await this.reports.save(user.id, name, geojson, results, results.area_km2);
+      const report = await this.reports.save(user.id, body.name, geojson, results, results.area_km2);
+      report_id = report.id;
+      report_public_id = report.public_id;
     }
-    return { success: true, report_id, geometry: geojson, results, layers };
+    return { success: true, report_id, report_public_id, geometry: geojson, results, layers };
   }
 
   @Post('boundary')
@@ -86,8 +85,7 @@ export class WatershedController {
   @UseGuards(AuthGuard)
   history(
     @Req() req: AuthenticatedRequest,
-    @Param('page', ParseIntPipe) page: number,
-    @Param('limit', ParseIntPipe) limit: number,
+    @Param(HistoryParamsPipe) { page, limit }: HistoryInput,
   ) {
     return this.reports.history(req.user.id, page, limit);
   }
@@ -117,16 +115,8 @@ export class WatershedController {
   rename(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: unknown,
+    @Body(RenameReportPipe) { name }: RenameInput,
   ) {
-    if (
-      !body ||
-      typeof body !== 'object' ||
-      !('name' in body) ||
-      typeof body.name !== 'string'
-    )
-      throw new BadRequestException('A report name is required.');
-    const name = body.name.trim().slice(0, 200);
     return this.reports.rename(req.user.id, id, name);
   }
 }

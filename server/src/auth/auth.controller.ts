@@ -1,8 +1,33 @@
-import { Body, Controller, Get, HttpCode, HttpException, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { PasswordResetService } from './password-reset.service.js';
 import { EmailVerificationService } from './email-verification.service.js';
+import {
+  EmailPipe,
+  LoginPipe,
+  OtpPipe,
+  RegistrationPipe,
+  ResetPasswordPipe,
+  VerificationTokenPipe,
+} from '../common/pipes/auth.pipes.js';
+import type {
+  Credentials,
+  EmailInput,
+  OtpInput,
+  Registration,
+  ResetInput,
+  VerificationInput,
+} from '../common/pipes/auth.pipes.js';
 
 @Controller('api/auth')
 export class AuthController {
@@ -15,40 +40,54 @@ export class AuthController {
   @Get('me')
   async me(@Req() req: Request) {
     const user = await this.auth.current(req);
-    return { public_id: user?.public_id ?? null, username: user?.username ?? null };
+    return {
+      public_id: user?.public_id ?? null,
+      username: user?.username ?? null,
+    };
   }
 
-  @Post('register')
-  register(@Body() body: unknown) { return this.auth.register(body); }
+  @Post('register')                                         //* status 201 after successful registration ( saves users record (unverified) )
+  register(@Body(RegistrationPipe) body: Registration) {    //* Pipes are used to validate and transform the incoming request body according to the specified rules for registration.
+    return this.auth.register(body);
+  } //*
 
   @Post('verify-email')
   @HttpCode(200)
-  verifyEmail(@Body() body: unknown) { return this.emailVerification.verify(body); }
+  verifyEmail(@Body(VerificationTokenPipe) body: VerificationInput) {
+    return this.emailVerification.verify(body);
+  }
 
   @Post('resend-verification')
   @HttpCode(200)
-  resendVerification(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+  resendVerification(
+    @Body(EmailPipe) body: EmailInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     return this.withRetryAfter(() => this.emailVerification.resend(body), res);
   }
 
   @Post('login')
-  login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+  login(
+    @Body(LoginPipe) body: Credentials,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     return this.withRetryAfter(() => this.auth.login(body, res), res);
   }
 
   @Post('logout')
-  logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) { return this.auth.logout(req, res); }
-
+  logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.auth.logout(req, res);
+  }
 
   @Post('forgetPassword')
   @HttpCode(200)
-  forgetPassword(@Body() body: unknown) {
+  forgetPassword(@Body(EmailPipe) body: EmailInput) {
     return this.passwordReset.requestOTP(body);
   }
 
   @Post('resendOTP')
   @HttpCode(200)
-  resendOTP(@Body() body: unknown) {
+  resendOTP(@Body(EmailPipe) body: EmailInput) {
     return this.passwordReset.requestOTP(body);
   }
 
@@ -59,18 +98,26 @@ export class AuthController {
    */
   @Post('verifyOTP')
   @HttpCode(200)
-  async verifyOTP(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+  async verifyOTP(
+    @Body(OtpPipe) body: OtpInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     return this.withRetryAfter(() => this.passwordReset.verify(body), res);
   }
-
-  private async withRetryAfter<T>(action: () => Promise<T>, res: Response): Promise<T> {
+  private async withRetryAfter<T>(
+    action: () => Promise<T>,
+    res: Response,
+  ): Promise<T> {
     try {
       return await action();
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         const response = error.getResponse();
-        if (typeof response === 'object' && 'retryAfterSeconds' in response &&
-            typeof response.retryAfterSeconds === 'number') {
+        if (
+          typeof response === 'object' &&
+          'retryAfterSeconds' in response &&
+          typeof response.retryAfterSeconds === 'number'
+        ) {
           res.setHeader('Retry-After', response.retryAfterSeconds);
         }
       }
@@ -80,11 +127,12 @@ export class AuthController {
 
   @Post('resetPassword')
   @HttpCode(200)
-  async resetPassword(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+  async resetPassword(
+    @Body(ResetPasswordPipe) body: ResetInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const result = await this.passwordReset.reset(body);
     res.clearCookie('damage_assessment_session', { path: '/' });
     return result;
   }
-
-
 }

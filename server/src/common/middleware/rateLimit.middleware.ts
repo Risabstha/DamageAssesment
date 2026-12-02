@@ -5,8 +5,8 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import type { IncrementResponse, RateLimitRequestHandler, Store } from 'express-rate-limit';
 import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
-import { AUTH_CONFIG } from '../../auth/auth.config.js';
-import type { AuthConfig } from '../../auth/auth.config.js';
+import { AUTH_CONFIG } from '../../config/auth.config.js';
+import type { AuthConfig } from '../../config/auth.config.js';
 import { normalizeEmail } from '../../auth/auth.validation.js';
 import { PasswordResetStore } from '../../auth/password-reset.store.js';
 

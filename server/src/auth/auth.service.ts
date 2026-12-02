@@ -11,12 +11,13 @@ import type { OnApplicationBootstrap } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
 import type { Request, Response } from 'express';
 import { AuthRepository } from './auth.repository.js';
-import { AUTH_CONFIG } from './auth.config.js';
-import type { AuthConfig } from './auth.config.js';
+import { AUTH_CONFIG } from '../config/auth.config.js';
+import type { AuthConfig } from '../config/auth.config.js';
 import { SessionService } from './session.service.js';
 import type { AuthUser } from './session.service.js';
 import { PasswordService } from './password.service.js';
-import { normalizeEmail, validatePassword } from './auth.validation.js';
+import { normalizeEmail } from './auth.validation.js';
+import type { Credentials, Registration } from '../common/pipes/auth.pipes.js';
 import { accountLoginAttemptLimit, RateLimitService } from '../common/middleware/rateLimit.middleware.js';
 import type { LockStatus } from '../common/middleware/rateLimit.middleware.js';
 import { EmailVerificationService } from './email-verification.service.js';
@@ -34,6 +35,8 @@ export class AuthService implements OnApplicationBootstrap {
     private readonly emailVerification: EmailVerificationService,
   ) {}
 
+
+
   async onApplicationBootstrap(): Promise<void> {
     const { username, password } = this.bootstrapCredentials(
       this.config.superadmin,
@@ -45,6 +48,8 @@ export class AuthService implements OnApplicationBootstrap {
       ...await this.passwords.createHash(password),
     });
   }
+
+
 
   private bootstrapCredentials(body: unknown) {
     if (
@@ -65,71 +70,10 @@ export class AuthService implements OnApplicationBootstrap {
     return { username: body.username, password: body.password };
   }
 
-  //? Validates and extracts registration credentials from the request body.
-  private registrationCredentials(body: unknown) {
-    if (
-      !body ||
-      typeof body !== 'object' ||
-      !('username' in body) ||
-      typeof body.username !== 'string' ||
-      !body.username.trim() ||
-      !('email' in body) ||
-      typeof body.email !== 'string' ||
-      !body.email.trim() ||
-      !('password' in body) ||
-      typeof body.password !== 'string' ||
-      !body.password.trim() ||
-      !('confirmPassword' in body) ||
-      typeof body.confirmPassword !== 'string' ||
-      !body.confirmPassword.trim()
-    ) {
-      throw new BadRequestException(
-        'All fields are required (username, email, password, confirmPassword).',
-      );
-    }
-    const username = body.username.trim();
-    if (username.length < 3 || username.length > 50) {
-      throw new BadRequestException(
-        'Username must be between 3 and 50 characters.',
-      );
-    }
-    if (!/^[a-zA-Z0-9_ ]+$/.test(username)) {
-      throw new BadRequestException(
-        'Username can only contain letters, numbers, underscores and spaces.',
-      );
-    }
-    const email = normalizeEmail(body.email);
-    const { password, confirmPassword } = body;
-    validatePassword(password, confirmPassword);
-    return { username, email, password };
-  }
-
-  private loginCredentials(body: unknown) {
-    if (
-      !body ||
-      typeof body !== 'object' ||
-      !('email' in body) ||
-      typeof body.email !== 'string' ||
-      !body.email.trim()
-    ) {
-      throw new BadRequestException('Email cannot be empty.');
-    }
-    if (
-      !('password' in body) ||
-      typeof body.password !== 'string' ||
-      !body.password.trim()
-    ) {
-      throw new BadRequestException('Password cannot be empty.');
-    }
-    if (body.password.length > 256) {
-      throw new BadRequestException('Password must be at most 256 characters.');
-    }
-    return { email: normalizeEmail(body.email), password: body.password };
-  }
 
 
-  async register(body: unknown) {
-    const { username, email, password } = this.registrationCredentials(body);
+  //? Register a new user (unverified) (Phase 1)
+  async register({ username, email, password }: Registration) {
     try {
       return await this.emailVerification.register({ username, email, ...await this.passwords.createHash(password) });
     } catch (error: unknown) {
@@ -149,8 +93,7 @@ export class AuthService implements OnApplicationBootstrap {
     }
   }
 
-  async login(body: unknown, res: Response) {
-    const { email, password } = this.loginCredentials(body);
+  async login({ email, password }: Credentials, res: Response) {
     const account = this.rates.accountRateLimiter;
     this.requireAccountUnlocked(await account.isAccountLocked(email));
     const user = await this.authRepository.findUserByEmail(email);
@@ -175,6 +118,7 @@ export class AuthService implements OnApplicationBootstrap {
     return { public_id: user.public_id, username: user.username, remainingAttempts: accountLoginAttemptLimit };
   }
 
+  //? Private methods can only be accessed within this class and are used for internal logic.
   private requireAccountUnlocked(status: LockStatus): void {
     if (status.locked) {
       throw new HttpException({
@@ -186,6 +130,7 @@ export class AuthService implements OnApplicationBootstrap {
     }
   }
 
+  //? AuthGuard uses these (requireUser and current) method to get the currently authenticated user from the request.
   current(req: Request): Promise<AuthUser | null> {
     return this.sessionService.validate(req);
   }
@@ -193,9 +138,18 @@ export class AuthService implements OnApplicationBootstrap {
   async requireUser(req: Request): Promise<AuthUser> {
     const user = await this.current(req);
     if (!user) throw new UnauthorizedException('Please sign in.');
+    /*
+     * By default NestJS return something similar to :  
+     *    {
+     *      "message": "Please sign in.",
+     *      "error": "Unauthorized",
+     *      "statusCode": 401
+     *    }
+     */
     return user;
   }
 
+  //? Logs out the currently authenticated user by revoking their session.
   async logout(req: Request, res: Response) {
     await this.sessionService.revoke(req, res);
     return { success: true };

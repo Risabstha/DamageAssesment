@@ -10,7 +10,7 @@ services:
     volumes:
       - .:/app
       - /app/node_modules
-      - "${WATERSHED_DATA_HOST_DIR:-../../upload/DamageAssesment}:/data/watershed:ro"
+      - "${WATERSHED_DATA_HOST_DIR:-../../upload/DamageAssesment/data}:/data/watershed:ro"
     command: pnpm run start:dev
     depends_on:
       redis:

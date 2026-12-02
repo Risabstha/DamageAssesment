@@ -61,6 +61,8 @@ export class SessionService {
     throw new ServiceUnavailableException('Unable to create a unique session. Please try again.');
   }
 
+  //? Validates the session token from the request and returns the authenticated user if valid. 
+  //? Returns null if invalid or not found.
   async validate(req: Request): Promise<AuthUser | null> {
     const token = this.token(req);
     if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ReportEntity } from '../database/entities/report.entity.js';
@@ -13,18 +13,14 @@ export class ReportsService {
     const report = await this.reports.save({
       user_id: userId, name, geometry, results, area_km2: area,
     });
-    return report.id;
+    return { id: report.id, public_id: report.public_id };
   }
 
   async history(userId: number, page: number, limit: number) {
     const offset = (page - 1) * limit;
-    if (!Number.isSafeInteger(page) || page < 1 ||
-        !Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(offset)) {
-      throw new BadRequestException('Page and limit must be positive safe integers with a valid offset.');
-    }
     const [reports, total] = await this.reports.findAndCount({
       where: { user_id: userId },
-      select: { id: true, name: true, area_km2: true, created_at: true },
+      select: { id: true, public_id: true, name: true, area_km2: true, created_at: true },
       order: { id: 'DESC' },
       skip: offset,
       take: limit,
@@ -32,6 +28,7 @@ export class ReportsService {
     return {
       reports: reports.map((report) => ({
         id: report.id,
+        public_id: report.public_id,
         name: report.name || `Report #${report.id}`,
         area_km2: report.area_km2,
         created_at: this.createdAt(report),
@@ -48,6 +45,7 @@ export class ReportsService {
     if (!report) throw new NotFoundException('Report not found.');
     return {
       id: report.id,
+      public_id: report.public_id,
       user_public_id: userPublicId,
       name: report.name || `Report #${report.id}`,
       geometry: report.geometry,

@@ -1,9 +1,9 @@
 import { BadRequestException, HttpException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { AUTH_CONFIG } from './auth.config.js';
-import type { AuthConfig } from './auth.config.js';
+import { AUTH_CONFIG } from '../config/auth.config.js';
+import type { AuthConfig } from '../config/auth.config.js';
 import type { NewUser } from './auth.repository.js';
-import { normalizeEmail } from './auth.validation.js';
+import type { EmailInput, VerificationInput } from '../common/pipes/auth.pipes.js';
 import { EmailVerificationRepository } from './email-verification.repository.js';
 import { EmailVerificationMailService } from './email-verification-mail.service.js';
 import { RateLimitService } from '../common/middleware/rateLimit.middleware.js';
@@ -19,9 +19,10 @@ export class EmailVerificationService {
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
   ) {}
 
+  //? Handles the registration of a new user, generating a verification token and sending a verification email.
   async register(userData: NewUser) {
-    const token = this.newToken();
-    const user = await this.repository.createUser(userData, token.record);
+    const token = this.newToken();                                          //* this.newToken() means newToken method is in same class, + generates a new verification token and URL
+    const user = await this.repository.createUser(userData, token.record);  //* Creates a new user in the repository with the generated verification token
     try {
       await this.mail.send(user.email, user.username, token.link);
     } catch (error) {
@@ -31,12 +32,9 @@ export class EmailVerificationService {
     return { success: true, message: 'Account created. Check your email to verify your account before signing in.' };
   }
 
-  async verify(body: unknown) {
-    if (!body || typeof body !== 'object' || !('token' in body) ||
-      typeof body.token !== 'string' || !/^[0-9a-f]{64}$/.test(body.token)) {
-      throw new BadRequestException({ message: 'Invalid verification link.', code: 'VERIFICATION_INVALID' });
-    }
-    const hash = createHash('sha256').update(body.token).digest('hex');
+  //? Verifies the email using the provided token, ensuring it is valid and not expired.
+  async verify({ token }: VerificationInput) {
+    const hash = createHash('sha256').update(token).digest('hex');
     const result = await this.repository.consume(hash);
     if (result === 'expired')
       throw new BadRequestException({ message: 'This verification link has expired. Request a new one.', code: 'VERIFICATION_EXPIRED' });
@@ -45,10 +43,8 @@ export class EmailVerificationService {
     return { success: true, message: 'Email verified. You can now sign in.' };
   }
 
-  async resend(body: unknown) {
-    if (!body || typeof body !== 'object' || !('email' in body))
-      throw new BadRequestException('A valid email address is required.');
-    const email = normalizeEmail(body.email);
+  //? Resends the verification email to the specified email address, respecting rate limits.
+  async resend({ email }: EmailInput) {
     const limit = await this.rates.verificationResendRateLimiter.record(email);
     if (limit.locked) throw new HttpException({
       statusCode: 429, message: 'Too many verification requests. Please try again later.',
@@ -66,6 +62,7 @@ export class EmailVerificationService {
     return { success: true, message: 'If this address is eligible, a verification email has been sent. Check your inbox or try again later.' };
   }
 
+  //? Generates a new verification token and its corresponding URL for email verification.
   private newToken() {
     const raw = randomBytes(32).toString('hex');
     const url = new URL('/verify-email', this.config.frontendUrl);

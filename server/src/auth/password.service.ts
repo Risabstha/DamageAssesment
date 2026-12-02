@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHmac, randomBytes } from 'node:crypto';
 import { argon2id, hash, verify } from 'argon2';
-import { AUTH_CONFIG } from './auth.config.js';
-import type { AuthConfig } from './auth.config.js';
+import { AUTH_CONFIG } from '../config/auth.config.js';
+import type { AuthConfig } from '../config/auth.config.js';
 import type { UserEntity } from '../database/entities/user.entity.js';
 
 export type PasswordData = Pick<UserEntity, 'salt' | 'password_hash'>;

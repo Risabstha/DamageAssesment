@@ -2,12 +2,13 @@ import { Module } from '@nestjs/common';
 import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
-import { AuthGuard } from './guards/auth/auth.guard.js';
+import { AuthGuard } from '../common/guards/auth/auth.guard.js';
+import { RolesGuard } from '../common/guards/roles/roles.guard.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserEntity } from '../database/entities/user.entity.js';
 import { SessionEntity } from '../database/entities/session.entity.js';
 import { AuthRepository } from './auth.repository.js';
-import { AUTH_CONFIG, authConfig } from './auth.config.js';
+import { AUTH_CONFIG, authConfig } from '../config/auth.config.js';
 import { SessionService } from './session.service.js';
 import { SessionCleanupService } from './session-cleanup.service.js';
 import { PasswordService } from './password.service.js';
@@ -26,7 +27,7 @@ import { EmailVerificationMailService } from './email-verification-mail.service.
     imports: [TypeOrmModule.forFeature([UserEntity, SessionEntity])],
     controllers: [AuthController],
     providers: [
-        AuthService, AuthGuard, AuthRepository, SessionService, SessionCleanupService,
+        AuthService, AuthGuard, RolesGuard, AuthRepository, SessionService, SessionCleanupService,
         PasswordService, PasswordResetService, PasswordResetStore, PasswordResetMailService,
         EmailVerificationRepository, EmailVerificationService, EmailVerificationMailService,
         RateLimitMiddleware, RateLimitService,
@@ -38,7 +39,7 @@ import { EmailVerificationMailService } from './email-verification-mail.service.
             inject: [PASSWORD_RESET_CONFIG],
         },
     ],
-    exports: [AuthService, AuthGuard, SessionService, RateLimitService],
+    exports: [AuthService, AuthGuard, RolesGuard, SessionService, RateLimitService],
 })
 export class AuthModule implements NestModule {
     configure(consumer: MiddlewareConsumer): void {

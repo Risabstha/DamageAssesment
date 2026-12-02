@@ -2,6 +2,22 @@
 
 NestJS and React implementation of the watershed report. It reads the local population shapefile, building FlatGeobuf, ward GeoJSON, and land-cover GeoTIFFs using GDAL. Results include population, building types, administrative units, land cover and a map overlay.
 
+## Server logging
+
+`LoggerMiddleware` logs every completed HTTP request through Nest's logger: responses below 400 use `LOG`, 4xx use `WARN`, and 5xx use `ERROR`. Interrupted responses use `WARN` with an `aborted` outcome. Each JSON log includes the method, route template, status code and elapsed milliseconds. It runs before JSON parsing and request-header verification, so their rejections are logged too.
+
+Request logs exclude query strings, route parameter values, headers, cookies, request/response bodies and uploaded files. Requests without a matched route use `[unmatched]` rather than logging their raw URL. Middleware records HTTP outcomes; existing service and Nest logs continue to report internal errors, warnings, startup and background-job activity, including errors in otherwise successful HTTP responses.
+
+`FileLogger` writes Nest logs as newline-delimited JSON to both console/container output and `logs/server.log`, relative to the server working directory. The file is appended to across restarts and ignored by Git. Development Compose already bind-mounts the server directory, so `/app/logs/server.log` appears on the host as `server/logs/server.log`. Production containers need a persistent mount for `/app/logs`. The file is not served by HTTP.
+
+Writes are synchronous so each record is appended immediately; log-file creation failure prevents startup, and later write failures are reported to the console without stopping request handling. Sensitive structured fields are redacted, but never include secrets or complete verification links in string messages or stack traces. There is no automatic rotation yet; monitor disk usage and archive logs as needed.
+
+To follow the file from the server directory in PowerShell:
+
+```powershell
+Get-Content .\logs\server.log -Tail 50 -Wait
+```
+
 ## Local setup
 
 Use Node.js 24, PostgreSQL and pnpm. Create the PostgreSQL database and configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` in `server\.env` before starting the server. Do not commit this file. Open two PowerShell terminals:
@@ -20,7 +36,7 @@ pnpm dev
 
 Open the address printed by Vite. The server defaults to port 3000. The GDAL dependency downloads a platform-specific native binary during installation; the pnpm workspace permits its installation script.
 
-When started from the server directory, the default data directory is `D:\1 ML project\upload\DamageAssesment`. Set `WATERSHED_DATA_DIR` before starting the server if the datasets are elsewhere. The directory must contain:
+When started from the server directory, the default data directory is `D:\1 ML project\upload\DamageAssesment\data`. Both analysis and river streams use `WATERSHED_DATA_DIR` first, then `DATA_PATH`, then this default. Docker sets `WATERSHED_DATA_DIR=/data/watershed` so a Windows `DATA_PATH` in `.env` does not override the container mount. The directory must contain:
 
 - `Population\nepal_polygon.shp` and its shapefile companions;
 - `buildings\osm_google_microsoft_buildings_NPL.fgb`;
@@ -44,14 +60,14 @@ docker run --rm -p 3000:3000 --name watershed-server `
   --env-file .env `
   -e DB_HOST=host.docker.internal `
   -e WATERSHED_DATA_DIR=/datasets `
-  --mount "type=bind,source=D:\1 ML project\upload\DamageAssesment,target=/datasets,readonly" `
+  --mount "type=bind,source=D:\1 ML project\upload\DamageAssesment\data,target=/datasets,readonly" `
   --mount "type=bind,source=$((Get-Location).Path)\data,target=/app/data" `
   server
 ```
 
 Create the local `data` directory first if it does not exist, and adjust the dataset source path as needed. The data mount preserves station snapshots; accounts, sessions and reports are stored in PostgreSQL.
 
-The example connects to PostgreSQL on the Windows host using `host.docker.internal`. For a remote database, use that host instead. The development Compose service also loads `.env` and defaults to `host.docker.internal`; set `DOCKER_DB_HOST` before `docker compose up --build` to override it. It mounts the datasets read-only at `/data/watershed` (and sets `WATERSHED_DATA_DIR`) from `../../upload/DamageAssesment` relative to the server directory; set `WATERSHED_DATA_HOST_DIR` to use another host folder. Without this mount, analyses fail with "No such file or directory" dataset errors.
+The example connects to PostgreSQL on the Windows host using `host.docker.internal`. For a remote database, use that host instead. The development Compose service also loads `.env` and defaults to `host.docker.internal`; set `DOCKER_DB_HOST` before `docker compose up --build` to override it. It mounts the datasets read-only at `/data/watershed` (and sets `WATERSHED_DATA_DIR`) from `../../upload/DamageAssesment/data` relative to the server directory; set `WATERSHED_DATA_HOST_DIR` to use another host folder. Without this mount, analyses fail with "No such file or directory" dataset errors.
 
 Compose reuses its anonymous `/app/node_modules` volume. After changing dependencies, run `docker compose up --detach --build --renew-anon-volumes nest-app` to populate a fresh dependency volume from the new image; rebuilding the image alone does not refresh an existing dependency volume. The source bind mount and PostgreSQL data are unchanged.
 
@@ -75,11 +91,15 @@ River streams are not loaded on initial map display. Enable **River Stream** in 
 
 ## Accounts and reports
 
+Auth request bodies and report input parameters are validated and normalized by Nest pipes before controller services run. Authentication decisions, verification-token checks, report ownership and geometry validation remain in their respective services. Existing API validation rules and response formats are unchanged.
+
 Accounts are new and separate from Django; existing Django users and reports are not migrated. Registration requires `username`, `email`, `password` and matching `confirmPassword`. Usernames are trimmed, must be 3-50 characters and may contain ASCII letters, numbers, underscores and ordinary spaces (not tabs or newlines); different accounts may share a username. Emails are trimmed, normalized to lowercase, limited to 254 characters and must be unique. New passwords must be 8-256 characters, contain uppercase and lowercase letters and a number, and contain no whitespace. Duplicate emails return HTTP 409. The username uniqueness migration preserves existing accounts; reverting it requires resolving duplicate usernames first.
 
 Login requires email and password, not username. Email is normalized identically to registration. Passwords are verified exactly as submitted, without trimming or applying registration strength rules. Malformed input returns HTTP 400; unknown emails and incorrect passwords return HTTP 401 unless a rate limit is reached. Correct credentials for an unverified account return HTTP 403 with `EMAIL_UNVERIFIED`.
 
-Each account has a database-generated, unique UUID `public_id`. The migration assigns public IDs to existing users without changing their internal IDs, passwords, sessions or report ownership. Login returns `{ public_id, username, remainingAttempts }`; `/api/auth/me` returns `{ public_id, username }`, both null when signed out. Report details expose `user_public_id` instead of the internal `user_id`; report IDs themselves are unchanged. Internal user IDs remain server-only and are still used for foreign keys and ownership checks. Public IDs are identifiers, not authentication credentials.
+Each account has a database-generated, unique UUID `public_id`. The migration assigns public IDs to existing users without changing their internal IDs, passwords, sessions or report ownership. Login returns `{ public_id, username, remainingAttempts }`; `/api/auth/me` returns `{ public_id, username }`, both null when signed out. Report details expose `user_public_id` instead of the internal `user_id`. Internal user IDs remain server-only and are still used for foreign keys and ownership checks. Public IDs are identifiers, not authentication credentials.
+
+Reports also have a database-generated unique UUID `public_id`; the migration assigns one to each existing report without changing its numeric ID or owner. Analysis returns `report_public_id` alongside `report_id` (both null for anonymous analyses), and history and detail return each report's `public_id`. Numeric IDs and existing report routes remain supported.
 
 New accounts always receive the `user` role, regardless of submitted `role` or `role_id`; only trusted server-side administration should assign `admin` or `superadmin`. Roles do not override report ownership. Anonymous users can analyze and print; sign in and choose **Save report** to rerun and save an anonymous analysis. Signed-in analyses are saved automatically. Reports can be opened, renamed, deleted and printed.
 

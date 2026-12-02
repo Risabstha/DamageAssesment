@@ -1,4 +1,4 @@
-import { authConfig } from './auth.config.js';
+import { authConfig } from '../config/auth.config.js';
 
 describe('auth configuration', () => {
   it.each(['pepper', 'super_admin_username', 'super_admin_email', 'super_admin_password'])(

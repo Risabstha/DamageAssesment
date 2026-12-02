@@ -8,7 +8,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 import type { DataSource } from 'typeorm';
 import { createTestDatabase, closeTestDatabase, testAuthConfig, testPasswordResetConfig, testRateLimits } from './postgres.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
-import { AUTH_CONFIG } from '../src/auth/auth.config.js';
+import { AUTH_CONFIG } from '../src/config/auth.config.js';
 import { PASSWORD_RESET_CONFIG } from '../src/auth/password-reset.config.js';
 import { PasswordResetStore } from '../src/auth/password-reset.store.js';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from '../src/auth/password-reset-mail.service.js';

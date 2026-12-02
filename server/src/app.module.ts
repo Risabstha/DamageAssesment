@@ -7,10 +7,11 @@ import { DatabaseModule } from './database/database.module.js';
 import { UserModule } from './user/user.module.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import { StationModule } from './station/station.module.js';
+import { LoggerMiddleware } from './common/middleware/logger/logger.middleware.js';
 
 @Module({
   imports: [ScheduleModule.forRoot(), DatabaseModule, WatershedModule, AuthModule, UserModule, StationModule],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, LoggerMiddleware],
 })
 export class AppModule {}

@@ -14,7 +14,7 @@ import { SessionEntity } from '../src/database/entities/session.entity.js';
 import { ReportEntity } from '../src/database/entities/report.entity.js';
 import { createTestDatabase, closeTestDatabase, testAuthConfig, testPasswordResetConfig, testRateLimits } from './postgres.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
-import { AUTH_CONFIG } from '../src/auth/auth.config.js';
+import { AUTH_CONFIG } from '../src/config/auth.config.js';
 import { PASSWORD_RESET_CONFIG } from '../src/auth/password-reset.config.js';
 import { PasswordResetStore } from '../src/auth/password-reset.store.js';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from '../src/auth/password-reset-mail.service.js';
@@ -24,6 +24,7 @@ import { verify } from 'argon2';
 import { RemoveUsernameUniqueness1796016600000 } from '../src/database/migrations/1796016600000-remove-username-uniqueness.js';
 import { AnalysisService } from '../src/watershed/analysis.service.js';
 import { StationService } from '../src/station/station.service.js';
+import { ReportsService } from '../src/watershed/reports.service.js';
 
 const { sessionTokens } = vi.hoisted(() => ({ sessionTokens: [] as string[] }));
 
@@ -227,6 +228,7 @@ describe('watershed reports', () => {
   it('keeps anonymous analyses unsaved and isolates saved reports between accounts', async () => {
     const anonymous = await request(app.getHttpServer()).post('/api/watershed/analyze').send({ geometry }).expect(201);
     expect(anonymous.body.report_id).toBeNull();
+    expect(anonymous.body.report_public_id).toBeNull();
     expect(anonymous.body.layers).toEqual(layers);
     await request(app.getHttpServer()).get('/api/watershed/history/1/10').expect(401);
 
@@ -240,14 +242,19 @@ describe('watershed reports', () => {
     const saved = await alice.post('/api/watershed/analyze').send({ geometry, name: 'My watershed' }).expect(201);
     const id = saved.body.report_id as number;
     expect(id).toBeGreaterThan(0);
+    const savedReport = await database.getRepository(ReportEntity).findOneByOrFail({ id });
+    expect(saved.body.report_public_id).toBe(savedReport.public_id);
+    expect(savedReport.public_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(saved.body.layers).toEqual(layers);
     expect((await database.getRepository(ReportEntity).findOneByOrFail({ id })).results).toEqual(results);
     await alice.get(`/api/watershed/report/${id}/layers`).expect(200).expect(layers);
     const history = await alice.get('/api/watershed/history/1/10').expect(200);
     expect(history.body.reports).toHaveLength(1);
+    expect(history.body.reports[0].public_id).toBe(savedReport.public_id);
     await alice.post(`/api/watershed/report/${id}/rename`).send({ name: 'Renamed' }).expect(201);
     const detail = await alice.get(`/api/watershed/report/${id}`).expect(200);
     expect(detail.body.name).toBe('Renamed');
+    expect(detail.body.public_id).toBe(savedReport.public_id);
     expect(detail.body.geometry).toEqual(geometry);
     expect(detail.body.user_public_id).toBe(aliceUser.public_id);
     expect(detail.body).not.toHaveProperty('user_id');
@@ -293,7 +300,7 @@ describe('watershed reports', () => {
       const response = await agent.get(`/api/watershed/history/${page}/10`).expect(200);
       expect(response.body).toMatchObject({ page, limit: 10, total: 23, totalPages: 3 });
       const expected = ordered.slice((page - 1) * 10, page * 10).map(report => ({
-        id: report.id, name: report.name || `Report #${report.id}`, area_km2: report.area_km2,
+        id: report.id, public_id: report.public_id, name: report.name || `Report #${report.id}`, area_km2: report.area_km2,
         created_at: report.created_at.toISOString().slice(0, 19).replace('T', ' '),
       }));
       expect(response.body.reports).toEqual(expected);
@@ -316,10 +323,17 @@ describe('watershed reports', () => {
       password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
     await signIn(agent, 'invalid-history-pages@example.com');
-    for (const path of ['0/10', '-1/10', '1/0', '1/-10', 'abc/10', '1/1.5',
-      '9007199254740992/10', '9007199254740991/2']) {
-      await agent.get(`/api/watershed/history/${path}`).expect(400);
-    }
+    const history = vi.spyOn(app.get(ReportsService), 'history');
+    const rename = vi.spyOn(app.get(ReportsService), 'rename');
+    try {
+      for (const path of ['0/10', '-1/10', '1/0', '1/-10', 'abc/10', '1/1.5',
+        '9007199254740992/10', '9007199254740991/2']) {
+        await agent.get(`/api/watershed/history/${path}`).expect(400);
+      }
+      await agent.post('/api/watershed/report/1/rename').send({ name: 123 }).expect(400);
+      expect(history).not.toHaveBeenCalled();
+      expect(rename).not.toHaveBeenCalled();
+    } finally { history.mockRestore(); rename.mockRestore(); }
   });
 
   it.each(['', 'damage_assessment_session=invalid', `damage_assessment_session=${'a'.repeat(64)}`])(

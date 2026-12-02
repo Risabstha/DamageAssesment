@@ -5,6 +5,9 @@ export class ReportEntity {
   @PrimaryGeneratedColumn()
   id: number;
 
+  @Column({ type: 'uuid', unique: true, default: () => 'gen_random_uuid()' })
+  public_id: string;
+
   @Column({ type: 'integer' })
   user_id: number;
 

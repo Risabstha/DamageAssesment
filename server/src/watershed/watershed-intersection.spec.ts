@@ -20,7 +20,7 @@ describe('intersection endpoints', () => {
     results: { area_km2: 1 } as ReturnType<AnalysisService['analyze']>['results'],
     layers: {} as ReturnType<AnalysisService['analyze']>['layers'],
   });
-  const save = vi.fn().mockResolvedValue(42);
+  const save = vi.fn().mockResolvedValue({ id: 42, public_id: 'fa4bfddd-df31-4b52-aab3-bc3800952d4d' });
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -46,6 +46,7 @@ describe('intersection endpoints', () => {
     expect(analyze.mock.calls[0][0].getArea()).toBeCloseTo(0.5);
     expect(response.body.geometry).toEqual(save.mock.calls[0][2]);
     expect(response.body.report_id).toBe(42);
+    expect(response.body.report_public_id).toBe('fa4bfddd-df31-4b52-aab3-bc3800952d4d');
   });
 
   it('rejects non-overlap before analysis', async () => {

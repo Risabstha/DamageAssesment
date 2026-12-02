@@ -17,7 +17,7 @@ function text(value: unknown) {
 @Injectable()
 export class RiverStreamsService {
   private readonly logger = new Logger(RiverStreamsService.name);
-  private readonly dataDir = resolve(process.env.WATERSHED_DATA_DIR || '../../upload/DamageAssesment');
+  private readonly dataDir = resolve(process.env.WATERSHED_DATA_DIR || process.env.DATA_PATH || '../../upload/DamageAssesment/data');
 
   getStreams(rawBounds: unknown) {
     const [west, south, east, north] = this.parseBounds(rawBounds);
