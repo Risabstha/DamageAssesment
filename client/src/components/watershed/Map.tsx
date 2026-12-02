@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -114,10 +115,14 @@ const Map = forwardRef<MapHandle, Props>(function Map(
   const wardRenderer = useRef<L.Canvas | null>(null);
   const [showBuildings, setShowBuildings] = useState(true);
   const [showWards, setShowWards] = useState(true);
-  const [wardHover, setWardHover] = useState<{
+  const [wardDetails, setWardDetails] = useState<{
     properties: WardProperties;
     host: HTMLElement;
+    popup: L.Popup;
   } | null>(null);
+  useLayoutEffect(() => {
+    wardDetails?.popup.update();
+  }, [wardDetails]);
   const riverLayerRef = useRef<ReturnType<
     typeof createRiverStreamLayer
   > | null>(null);
@@ -397,48 +402,33 @@ const Map = forwardRef<MapHandle, Props>(function Map(
       bounds: L.geoJSON(feature).getBounds(),
     }));
     const host = document.createElement("div");
-    const tooltip = L.tooltip({
-      direction: "top",
+    const popup = L.popup({
+      closeButton: true,
       offset: [0, -8],
-      className: "ward-tooltip",
+      className: "ward-popup",
     }).setContent(host);
-    let active: (typeof wards)[number] | undefined;
     let drawing = false;
-    let frame: number | null = null;
-    let position: L.LatLng | null = null;
     const hide = () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      frame = null;
-      position = null;
-      active = undefined;
-      tooltip.remove();
-      setWardHover(null);
+      popup.remove();
+      setWardDetails(null);
     };
-    const move = (event: L.LeafletMouseEvent) => {
+    const select = (event: L.LeafletMouseEvent) => {
       if (drawing) return;
-      position = event.latlng;
-      if (frame !== null) return;
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        if (!position) return;
-        const point = position;
-        const hit = wards.find(
-          ({ feature, bounds }) =>
-            bounds.contains(point) &&
-            containsPoint(feature.geometry.coordinates, point.lng, point.lat),
-        );
-        if (!hit) {
-          hide();
-          return;
-        }
-        tooltip.setLatLng(point);
-        if (hit !== active) {
-          active = hit;
-          setWardHover({ properties: hit.feature.properties, host });
-        }
-        if (!map.hasLayer(tooltip)) tooltip.addTo(map);
-      });
+      const point = event.latlng;
+      const hit = wards.find(
+        ({ feature, bounds }) =>
+          bounds.contains(point) &&
+          containsPoint(feature.geometry.coordinates, point.lng, point.lat),
+      );
+      if (!hit) {
+        hide();
+        return;
+      }
+      setWardDetails({ properties: hit.feature.properties, host, popup });
+      popup.setLatLng(point).openOn(map);
     };
+    const clearDetails = () => setWardDetails(null);
+    popup.on("remove", clearDetails);
     const startDrawing = () => {
       drawing = true;
       hide();
@@ -446,16 +436,15 @@ const Map = forwardRef<MapHandle, Props>(function Map(
     const stopDrawing = () => {
       drawing = false;
     };
-    map.on("mousemove", move);
-    map.on("mouseout", hide);
+    map.on("click", select);
     map.on("draw:drawstart", startDrawing);
     map.on("draw:drawstop", stopDrawing);
     return () => {
-      map.off("mousemove", move);
-      map.off("mouseout", hide);
+      map.off("click", select);
       map.off("draw:drawstart", startDrawing);
       map.off("draw:drawstop", stopDrawing);
       hide();
+      popup.off("remove", clearDetails);
     };
   }, [wardBoundaries, showWards]);
 
@@ -487,7 +476,7 @@ const Map = forwardRef<MapHandle, Props>(function Map(
   }
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1 [@media_screen_and_(max-width:700px)]:h-[45vh] [@media_screen_and_(max-width:700px)]:flex-none print:h-auto print:w-full print:break-inside-avoid print:[&_.leaflet-control-container]:hidden print:[&_.leaflet-river-streams-pane]:hidden print:[&_.leaflet-river-buffer-pane]:hidden print:[&_.leaflet-hydrology-stations-pane]:hidden print:[&_.hydrology-station-tooltip]:hidden print:[&_.hydrology-station-popup]:hidden">
+    <div className="relative min-h-0 min-w-0 flex-1 [@media_screen_and_(max-width:700px)]:h-[45vh] [@media_screen_and_(max-width:700px)]:flex-none print:h-auto print:w-full print:break-inside-avoid print:[&_.leaflet-control-container]:hidden print:[&_.leaflet-river-streams-pane]:hidden print:[&_.leaflet-river-buffer-pane]:hidden print:[&_.leaflet-hydrology-stations-pane]:hidden print:[&_.hydrology-station-tooltip]:hidden print:[&_.hydrology-station-popup]:hidden print:[&_.ward-popup]:hidden">
       {/* <h2 className="mb-3 hidden text-[.85rem] font-bold tracking-[.07em] uppercase print:block">
           Land-cover detail
         </h2> */}
@@ -510,20 +499,20 @@ const Map = forwardRef<MapHandle, Props>(function Map(
           popup={popup}
         />
       ))}
-      {wardHover &&
+      {wardDetails &&
         createPortal(
           <div className="min-w-[190px] whitespace-normal text-[.8rem] leading-5">
             <strong>
-              {wardHover.properties.municipality} — Ward{" "}
-              {wardHover.properties.ward_number}
+              {wardDetails.properties.municipality} — Ward{" "}
+              {wardDetails.properties.ward_number}
             </strong>
-            <div>{wardHover.properties.district}</div>
+            <div>{wardDetails.properties.district}</div>
             <div className="mt-1 font-semibold">Within selected boundary</div>
-            <div>Area: {wardValue(wardHover.properties.area_km2, " km²")}</div>
-            <div>Buildings: {wardValue(wardHover.properties.buildings)}</div>
-            <div>Population: {wardValue(wardHover.properties.population)}</div>
+            <div>Area: {wardValue(wardDetails.properties.area_km2, " km²")}</div>
+            <div>Buildings: {wardValue(wardDetails.properties.buildings)}</div>
+            <div>Population: {wardValue(wardDetails.properties.population)}</div>
           </div>,
-          wardHover.host,
+          wardDetails.host,
         )}
       <Legend
         baseMap={baseMap}

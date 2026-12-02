@@ -33,7 +33,7 @@ OSM's public tile service is best-effort, with no SLA; use a suitable alternativ
 
 River streams are off by default and load only when **River Stream** is checked (at zoom level 5 or higher). Panning or zooming refreshes streams only while enabled. Unchecking the layer cancels pending loading and hides the streams.
 
-After an analysis, **Building footprints** and **Ward boundaries** toggles appear in the panel; both are shown by default. Hover over a ward to see its area, buildings and population within the selected boundary. Buildings and population cells touching multiple wards can count in each; the ward areas in the results list describe whole wards. Opening a saved report reloads these layers from the server, showing a loading message meanwhile. Above 30,000 buildings or 300 wards, the layer is not drawn and the panel asks for a smaller area; a failed layer or statistic shows its error. Clearing or changing the boundary removes them. They are not included in printed reports.
+After an analysis, **Building footprints** and **Ward boundaries** toggles appear in the panel; both are shown by default. Click a ward to see its area, buildings and population within the selected boundary. Close its popup with the **×** button. Buildings and population cells touching multiple wards can count in each; the ward areas in the results list describe whole wards. Opening a saved report reloads these layers from the server, showing a loading message meanwhile. Above 30,000 buildings or 300 wards, the layer is not drawn and the panel asks for a smaller area; a failed layer or statistic shows its error. Clearing or changing the boundary removes them. They are not included in printed reports.
 Selecting a stream opens its details without creating a buffer. Move the distance slider or enter a whole-number distance within the slider's range to request a buffer preview, then select **Use as boundary** to apply it. Selecting another stream resets the preview until its distance is adjusted.
 
 ## Client structure
@@ -46,7 +46,7 @@ Selecting a stream opens its details without creating a buffer. Move the distanc
 
 Station tooltip and popup content is defined in `src/components/HydrologyStationDetails.tsx`. The map renders both boxes with JSX through React portals, keeping them in the main React tree. The Leaflet adapter in `src/utils/hydrologyStationLayer.tsx` only provides the empty containers and handles marker behavior; it does not render UI or create separate React roots.
 
-Opening a station popup suppresses that station's hover tooltip until the popup is closed. Other stations' hover tooltips appear above open popups.
+Station details appear in a tooltip on hover and in a closable popup on click. Hover tooltips remain available while a popup is open and appear above it.
 
 Station data is loaded from `/api/station/hydrology-stations`; reports, polygon analysis and river buffers continue using `/api/watershed`.
 

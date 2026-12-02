@@ -71,8 +71,6 @@ export function createHydrologyStationLayer(
       marker.bindPopup(popup, {
         className: "hydrology-station-popup",
       });
-      marker.on("popupopen", () => marker.unbindTooltip());
-      marker.on("popupclose", () => marker.bindTooltip(tooltip, tooltipOptions));
       marker.on("add", () => {
         const element = marker.getElement();
         element?.setAttribute("tabindex", "0");
