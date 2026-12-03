@@ -58,7 +58,7 @@ export class WatershedController {
     const boundaries = file
       ? this.upload.parse(file)
       : this.analysis.validateBoundaries(body.boundary);
-    const geometry = this.analysis.intersection(boundaries);
+    const geometry = this.analysis.intersection(boundaries);            //* Gets geoJson with "geometry" (contains the co-ordinates) and "name" (contains the name of file) properties 
     const { results, layers } = this.analysis.analyze(geometry);
     const geojson: unknown = JSON.parse(geometry.toJSON());
     const user = await this.auth.current(req);

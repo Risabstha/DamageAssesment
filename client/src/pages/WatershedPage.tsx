@@ -14,7 +14,12 @@ import type { BaseMap } from "../utils/watershed/baseMap";
 
 const REPORTS_PER_PAGE = 10;
 const MAX_BOUNDARIES = 3;
-type Selection = { geometry: Geometry; label: string };
+
+//?  "geometry" is GeoJSON Polygon or MultiPolygon  |||   "label" is the human-readable name shown in the UI for each polygon in the boundary list
+//?  Where each label comes from 
+//*   1. Drawing on the map — onDraw      |||       2. Uploading a file — selectFile      |||     3. Opening a saved report — getSavedReport
+type Selection = { geometry: Geometry; label: string };  
+
 const EMPTY_HISTORY: ReportHistory = {
   reports: [], page: 1, limit: REPORTS_PER_PAGE, total: 0, totalPages: 0,
 };
@@ -173,9 +178,29 @@ export default function WatershedPage() {
     setResults(null);
     clearLayers();
     try {
-      const geometries = selectionsRef.current.map(selection => selection.geometry);
-      const boundary = geometries.length === 1 ? { geometry: geometries[0], name } : { geometries, name };
-      const data = await watershedApi.analyzeWatershed(boundary);
+      const geometries = selectionsRef.current.map(selection => selection.geometry);            //* from selectionsRef useRef : we are using map() function to itterate and get geometry from each selection and store it in geometries array  and not select labels 
+
+      /*
+      ? If there is one polygon, 
+          * send one GeoJson 
+                {
+                  "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[...]]]
+                  },
+                  "name": "Kathmandu area"
+                }
+          * if multiple, send as an array of geometries
+                {
+                  "geometries": [
+                    { "type": "Polygon", "coordinates": [[[...]]] },
+                    { "type": "Polygon", "coordinates": [[[...]]] }
+                  ],
+                  "name": "Two sub-areas"
+                } 
+       */
+      const boundary = geometries.length === 1 ? { geometry: geometries[0], name } : { geometries, name };          //* name is empty if user doesn't provide one before analysis, but the backend will still save the report with a default name if the user is logged in       
+      const data = await watershedApi.analyzeWatershed(boundary);                                                    //* sends GeoJson with geometry and name
       showGeometry(data.geometry);
       setResults(data.results);
       setReportId(data.report_id);
