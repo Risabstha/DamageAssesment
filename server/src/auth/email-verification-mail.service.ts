@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type { Transporter } from 'nodemailer';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from './password-reset-mail.service.js';
-import { PASSWORD_RESET_CONFIG } from './password-reset.config.js';
-import type { PasswordResetConfig } from './password-reset.config.js';
+import { REDIS_CONFIG } from '../config/redis.config.js';
+import type { RedisConfig } from '../config/redis.config.js';
 
 @Injectable()
 export class EmailVerificationMailService {
@@ -10,7 +10,7 @@ export class EmailVerificationMailService {
 
   constructor(
     @Inject(PASSWORD_RESET_MAIL_TRANSPORT) private readonly transport: Transporter,
-    @Inject(PASSWORD_RESET_CONFIG) private readonly config: PasswordResetConfig,
+    @Inject(REDIS_CONFIG) private readonly config: RedisConfig,
   ) {}
 
   async send(to: string, username: string, link: string): Promise<void> {

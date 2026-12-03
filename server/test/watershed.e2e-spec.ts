@@ -12,11 +12,11 @@ import { UserEntity } from '../src/database/entities/user.entity.js';
 import { RoleEntity } from '../src/database/entities/role.entity.js';
 import { SessionEntity } from '../src/database/entities/session.entity.js';
 import { ReportEntity } from '../src/database/entities/report.entity.js';
-import { createTestDatabase, closeTestDatabase, testAuthConfig, testPasswordResetConfig, testRateLimits } from './postgres.js';
+import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits } from './postgres.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
 import { AUTH_CONFIG } from '../src/config/auth.config.js';
-import { PASSWORD_RESET_CONFIG } from '../src/auth/password-reset.config.js';
-import { PasswordResetStore } from '../src/auth/password-reset.store.js';
+import { REDIS_CONFIG } from '../src/config/redis.config.js';
+import { RedisStore } from '../src/config/redis.store.js';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from '../src/auth/password-reset-mail.service.js';
 import { AuthService } from '../src/auth/auth.service.js';
 import { createHash, createHmac, scryptSync } from 'node:crypto';
@@ -56,8 +56,8 @@ describe('watershed reports', () => {
       .overrideProvider(getDataSourceToken()).useValue(database)
       .overrideProvider(AUTH_CONFIG).useValue(testAuthConfig)
       .overrideProvider(RateLimitService).useValue(testRateLimits)
-      .overrideProvider(PASSWORD_RESET_CONFIG).useValue(testPasswordResetConfig)
-      .overrideProvider(PasswordResetStore).useValue({})
+      .overrideProvider(REDIS_CONFIG).useValue(testRedisConfig)
+      .overrideProvider(RedisStore).useValue({})
       .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({
         sendMail: async (options: { to: string; text: string }) => {
           const token = options.text.match(/\/verify-email\?token=([0-9a-f]{64})/)?.[1];

@@ -13,9 +13,9 @@ import { AUTH_CONFIG, authConfig } from '../config/auth.config.js';
 import { SessionService } from './session.service.js';
 import { SessionCleanupService } from './session-cleanup.service.js';
 import { PasswordService } from './password.service.js';
-import { PASSWORD_RESET_CONFIG, passwordResetConfig } from './password-reset.config.js';
+import { REDIS_CONFIG, redisConfig } from '../config/redis.config.js';
 import { PasswordResetService } from './password-reset.service.js';
-import { PasswordResetStore } from './password-reset.store.js';
+import { RedisStore } from '../config/redis.store.js';
 import {
     PasswordResetMailService, PASSWORD_RESET_MAIL_TRANSPORT, passwordResetTransport,
 } from './password-reset-mail.service.js';
@@ -29,15 +29,15 @@ import { EmailVerificationMailService } from './email-verification-mail.service.
     controllers: [AuthController],
     providers: [
         AuthService, AuthGuard, RolesGuard, AuthRepository, SessionService, SessionCleanupService,
-        PasswordService, PasswordResetService, PasswordResetStore, PasswordResetMailService,
+        PasswordService, PasswordResetService, RedisStore, PasswordResetMailService,
         EmailVerificationRepository, EmailVerificationService, EmailVerificationMailService,
         RateLimitMiddleware, RateLimitService,
         { provide: AUTH_CONFIG, useFactory: () => authConfig(process.env) },
-        { provide: PASSWORD_RESET_CONFIG, useFactory: () => passwordResetConfig(process.env) },
+        { provide: REDIS_CONFIG, useFactory: () => redisConfig(process.env) },
         {
             provide: PASSWORD_RESET_MAIL_TRANSPORT,
             useFactory: passwordResetTransport,
-            inject: [PASSWORD_RESET_CONFIG],
+            inject: [REDIS_CONFIG],
         },
     ],
     exports: [AuthService, AuthGuard, RolesGuard, SessionService, RateLimitService],

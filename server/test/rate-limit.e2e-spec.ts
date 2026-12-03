@@ -9,18 +9,18 @@ import { setTimeout } from 'node:timers/promises';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { AppModule } from '../src/app.module.js';
 import { AUTH_CONFIG } from '../src/config/auth.config.js';
-import { PASSWORD_RESET_CONFIG } from '../src/auth/password-reset.config.js';
+import { REDIS_CONFIG } from '../src/config/redis.config.js';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from '../src/auth/password-reset-mail.service.js';
-import { PasswordResetStore } from '../src/auth/password-reset.store.js';
+import { RedisStore } from '../src/config/redis.store.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
 import { AnalysisService } from '../src/watershed/analysis.service.js';
 import { StationService } from '../src/station/station.service.js';
-import { createTestDatabase, closeTestDatabase, testAuthConfig, testPasswordResetConfig } from './postgres.js';
+import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig } from './postgres.js';
 
 describe('user rate limits', () => {
   let app: INestApplication<App>;
   let database: DataSource;
-  let store: PasswordResetStore;
+  let store: RedisStore;
   let rates: RateLimitService;
   const config = { ...testAuthConfig, pepper: `test-rate-limit-${randomUUID()}` };
   const ownedKeys = new Set<string>();
@@ -39,7 +39,7 @@ describe('user rate limits', () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(getDataSourceToken()).useValue(database)
       .overrideProvider(AUTH_CONFIG).useValue(config)
-      .overrideProvider(PASSWORD_RESET_CONFIG).useValue({ ...testPasswordResetConfig, redis })
+      .overrideProvider(REDIS_CONFIG).useValue({ ...testRedisConfig, redis })
       .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({
         sendMail: async () => ({ accepted: ['test-recipient'], rejected: [] }),
       })
@@ -49,7 +49,7 @@ describe('user rate limits', () => {
       .compile();
     app = module.createNestApplication();
     await app.init();
-    store = app.get(PasswordResetStore);
+    store = app.get(RedisStore);
     rates = app.get(RateLimitService);
   });
 

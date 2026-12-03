@@ -4,7 +4,7 @@ import { DataSource } from 'typeorm';
 import type { DataSourceOptions } from 'typeorm';
 import { databaseOptions } from '../src/database/database.options.js';
 import type { AuthConfig } from '../src/config/auth.config.js';
-import type { PasswordResetConfig } from '../src/auth/password-reset.config.js';
+import type { RedisConfig } from '../src/config/redis.config.js';
 import type { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
 
 export const testRateLimits = {
@@ -23,7 +23,7 @@ export const testRateLimits = {
   },
 } satisfies Pick<RateLimitService, 'key' | 'incrementIp' | 'decrementIp' | 'resetIp' | 'accountRateLimiter' | 'verificationResendRateLimiter'>;
 
-export const testPasswordResetConfig: PasswordResetConfig = {
+export const testRedisConfig: RedisConfig = {
   redis: { host: '127.0.0.1', port: 6379 },
   email: { service: 'gmail', user: 'test@example.com', password: 'test-only-mail-password' },
 };

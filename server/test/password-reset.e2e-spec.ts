@@ -9,22 +9,22 @@ import { createHmac, randomUUID, scryptSync } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import { AppModule } from '../src/app.module.js';
 import { AUTH_CONFIG } from '../src/config/auth.config.js';
-import { PASSWORD_RESET_CONFIG } from '../src/auth/password-reset.config.js';
+import { REDIS_CONFIG } from '../src/config/redis.config.js';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from '../src/auth/password-reset-mail.service.js';
-import { PasswordResetStore } from '../src/auth/password-reset.store.js';
+import { RedisStore } from '../src/config/redis.store.js';
 import { PasswordService } from '../src/auth/password.service.js';
 import { AuthRepository } from '../src/auth/auth.repository.js';
 import { UserEntity } from '../src/database/entities/user.entity.js';
 import { SessionEntity } from '../src/database/entities/session.entity.js';
 import { AnalysisService } from '../src/watershed/analysis.service.js';
 import { StationService } from '../src/station/station.service.js';
-import { createTestDatabase, closeTestDatabase, testAuthConfig, testPasswordResetConfig, testRateLimits } from './postgres.js';
+import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits } from './postgres.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
 
 describe('password reset', () => {
   let app: INestApplication<App>;
   let database: DataSource;
-  let store: PasswordResetStore;
+  let store: RedisStore;
   const config = { ...testAuthConfig, pepper: `test-reset-${randomUUID()}` };
   const ownedKeys = new Set<string>();
   const messages: { to: string; text: string; subject: string }[] = [];
@@ -65,7 +65,7 @@ describe('password reset', () => {
       .overrideProvider(getDataSourceToken()).useValue(database)
       .overrideProvider(AUTH_CONFIG).useValue(config)
       .overrideProvider(RateLimitService).useValue(testRateLimits)
-      .overrideProvider(PASSWORD_RESET_CONFIG).useValue({ ...testPasswordResetConfig, redis })
+      .overrideProvider(REDIS_CONFIG).useValue({ ...testRedisConfig, redis })
       .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({ sendMail })
       .overrideProvider(AnalysisService).useValue({})
       .overrideProvider(StationService)
@@ -73,7 +73,7 @@ describe('password reset', () => {
       .compile();
     app = module.createNestApplication();
     await app.init();
-    store = app.get(PasswordResetStore);
+    store = app.get(RedisStore);
   });
 
   afterEach(() => {

@@ -8,9 +8,9 @@ import type { DataSource } from 'typeorm';
 import { createHash } from 'node:crypto';
 import { AppModule } from '../src/app.module.js';
 import { AUTH_CONFIG } from '../src/config/auth.config.js';
-import { PASSWORD_RESET_CONFIG } from '../src/auth/password-reset.config.js';
+import { REDIS_CONFIG } from '../src/config/redis.config.js';
 import { PASSWORD_RESET_MAIL_TRANSPORT } from '../src/auth/password-reset-mail.service.js';
-import { PasswordResetStore } from '../src/auth/password-reset.store.js';
+import { RedisStore } from '../src/config/redis.store.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
 import { AuthService } from '../src/auth/auth.service.js';
 import { EmailVerificationService } from '../src/auth/email-verification.service.js';
@@ -21,7 +21,7 @@ import { EmailVerificationTokenEntity } from '../src/database/entities/email-ver
 import { AddEmailVerification1796018400000 } from '../src/database/migrations/1796018400000-add-email-verification.js';
 import { AnalysisService } from '../src/watershed/analysis.service.js';
 import { StationService } from '../src/station/station.service.js';
-import { createTestDatabase, closeTestDatabase, testAuthConfig, testPasswordResetConfig, testRateLimits } from './postgres.js';
+import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits } from './postgres.js';
 
 describe('email verification', () => {
   let app: INestApplication<App>;
@@ -50,8 +50,8 @@ describe('email verification', () => {
       .overrideProvider(getDataSourceToken()).useValue(database)
       .overrideProvider(AUTH_CONFIG).useValue(testAuthConfig)
       .overrideProvider(RateLimitService).useValue(testRateLimits)
-      .overrideProvider(PASSWORD_RESET_CONFIG).useValue(testPasswordResetConfig)
-      .overrideProvider(PasswordResetStore).useValue({})
+      .overrideProvider(REDIS_CONFIG).useValue(testRedisConfig)
+      .overrideProvider(RedisStore).useValue({})
       .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({ sendMail })
       .overrideProvider(AnalysisService).useValue({})
       .overrideProvider(StationService).useValue({ getStations: () => ({ stations: [], failed_station_ids: [] }) })

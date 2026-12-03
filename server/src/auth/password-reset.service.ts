@@ -5,7 +5,7 @@ import type { AuthConfig } from '../config/auth.config.js';
 import type { EmailInput, OtpInput, ResetInput } from '../common/pipes/auth.pipes.js';
 import { AuthRepository, CredentialsChangedError } from './auth.repository.js';
 import { PasswordService } from './password.service.js';
-import { PasswordResetStore } from './password-reset.store.js';
+import { RedisStore } from '../config/redis.store.js';
 import { PasswordResetMailService } from './password-reset-mail.service.js';
 
 @Injectable()
@@ -15,7 +15,7 @@ export class PasswordResetService {
   constructor(
     private readonly repository: AuthRepository,
     private readonly passwords: PasswordService,
-    private readonly store: PasswordResetStore,
+    private readonly store: RedisStore,
     private readonly mail: PasswordResetMailService,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
   ) {}

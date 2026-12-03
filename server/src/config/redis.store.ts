@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type { OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { createClient } from 'redis';
-import { PASSWORD_RESET_CONFIG } from './password-reset.config.js';
-import type { PasswordResetConfig } from './password-reset.config.js';
+import { REDIS_CONFIG } from './redis.config.js';
+import type { RedisConfig } from './redis.config.js';
 
 export interface ResetChallenge {
   otpHash: string;
@@ -17,6 +17,9 @@ export interface ResetGrant {
   tokenHash: string;
 }
 
+/* Redis connection is established using the createClient method from the 'redis' package. 
+  and for docker docker-compose setups.
+*/
 const issueScript = `
   if redis.call('EXISTS', KEYS[1], KEYS[2]) > 0 then return 0 end
   redis.call('SET', KEYS[1], ARGV[1], 'EX', 150)
@@ -64,11 +67,11 @@ const cancelScript = `
 `;
 
 @Injectable()
-export class PasswordResetStore implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(PasswordResetStore.name);
+export class RedisStore implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(RedisStore.name);
   readonly client: ReturnType<typeof createClient>;
 
-  constructor(@Inject(PASSWORD_RESET_CONFIG) config: PasswordResetConfig) {
+  constructor(@Inject(REDIS_CONFIG) config: RedisConfig) {
     this.client = createClient({
       socket: {
         host: config.redis.host, port: config.redis.port,
@@ -77,7 +80,7 @@ export class PasswordResetStore implements OnModuleInit, OnModuleDestroy {
       password: config.redis.password,
       disableOfflineQueue: true,
     });
-    this.client.on('error', () => this.logger.error('Password reset Redis connection failed.'));
+    this.client.on('error', () => this.logger.error('Redis connection failed.'));
   }
 
   async onModuleInit(): Promise<void> {

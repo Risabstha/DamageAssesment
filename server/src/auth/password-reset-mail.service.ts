@@ -1,12 +1,12 @@
 import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
-import { PASSWORD_RESET_CONFIG } from './password-reset.config.js';
-import type { PasswordResetConfig } from './password-reset.config.js';
+import { REDIS_CONFIG } from '../config/redis.config.js';
+import type { RedisConfig } from '../config/redis.config.js';
 
 export const PASSWORD_RESET_MAIL_TRANSPORT = Symbol('PASSWORD_RESET_MAIL_TRANSPORT');
 
-export function passwordResetTransport(config: PasswordResetConfig): Transporter {
+export function passwordResetTransport(config: RedisConfig): Transporter {
   return nodemailer.createTransport({
     service: config.email.service,
     auth: { user: config.email.user, pass: config.email.password },
@@ -22,7 +22,7 @@ export class PasswordResetMailService {
 
   constructor(
     @Inject(PASSWORD_RESET_MAIL_TRANSPORT) private readonly transport: Transporter,
-    @Inject(PASSWORD_RESET_CONFIG) private readonly config: PasswordResetConfig,
+    @Inject(REDIS_CONFIG) private readonly config: RedisConfig,
   ) {}
 
   async sendOtp(email: string, otp: string, username: string): Promise<void> {

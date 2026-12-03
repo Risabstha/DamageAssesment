@@ -17,7 +17,7 @@ import { isIP } from 'node:net';
 import { AUTH_CONFIG } from '../../config/auth.config.js';
 import type { AuthConfig } from '../../config/auth.config.js';
 import { normalizeEmail } from '../../auth/auth.validation.js';
-import { PasswordResetStore } from '../../auth/password-reset.store.js';
+import { RedisStore } from '../../config/redis.store.js';
 
 interface IpPolicy {
   name: string;
@@ -144,7 +144,7 @@ export class RateLimitService {
   private readonly logger = new Logger(RateLimitService.name);
 
   constructor(
-    private readonly redis: PasswordResetStore,
+    private readonly redis: RedisStore,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
   ) {}
 
