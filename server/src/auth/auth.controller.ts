@@ -51,8 +51,8 @@ export class AuthController {
     return this.auth.register(body);
   } //*
 
-  @Post('verify-email')
-  @HttpCode(200)
+  @Post('verify-email')                                     //*  the verification token expires after 30 minutes
+  @HttpCode(200)                                            //* If unverified user needs to verify their email, they will need to register agian (if user misses verification then registering again will say email already exist)(todo: for unverified email system will not throw "user already exists")
   verifyEmail(@Body(VerificationTokenPipe) body: VerificationInput) {
     return this.emailVerification.verify(body);
   }

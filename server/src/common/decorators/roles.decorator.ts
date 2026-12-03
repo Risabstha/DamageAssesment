@@ -1,6 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import type { RoleName } from '../../database/entities/role.entity.js';
 
-//? Decorator to specify required roles for a route handler.
+//? Creating custom Decorator to specify required roles for a route handler.
 //? Accepts one or more role names and attaches them as metadata to the route handler.
 export const Roles = Reflector.createDecorator<readonly [RoleName, ...RoleName[]]>();

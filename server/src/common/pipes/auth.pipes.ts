@@ -16,7 +16,7 @@ export interface EmailInput {
   email: string;
 }
 export interface OtpInput extends EmailInput {
-  otp: string;
+  otp: string; 
 }
 export interface ResetInput extends EmailInput {
   resetToken: string;

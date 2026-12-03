@@ -69,6 +69,11 @@ describe('user rate limits', () => {
     if (app) await app.close();
   });
 
+  it('applies the IP limiter to a configured method on a rate-limited path', async () => {
+    await request(app.getHttpServer()).put('/api/auth/login').send({}).expect(404);
+    expect(await store.client.get(key('user-login', ipKeyGenerator('127.0.0.1')))).toBe('1');
+  });
+
   it('counts successful registration and rejects request 16 with headers, including path/IP spoofing variants', async () => {
     await request(app.getHttpServer()).post('/api/auth/register').send({
       username: 'rateregister', email: 'rateregister@example.com',

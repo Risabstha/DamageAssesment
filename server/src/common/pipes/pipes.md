@@ -1,5 +1,9 @@
 # Pipes
 
+* PipeTransform: Interface that defines the pipe contract. 
+* transform(): Method NestJS calls when the pipe executes.
+=> PipeTransform defines what a pipe must implement, and transform() contains what the pipe actually does.
+
 Pipes are responsible for validating and transforming incoming request data before it reaches the controller.
 
 ## Responsibilities

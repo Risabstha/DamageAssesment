@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
+import type { MiddlewareConsumer, NestModule  } from '@nestjs/common';
+import { RequestMethod } from '@nestjs/common';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { AuthGuard } from '../common/guards/auth/auth.guard.js';
@@ -41,9 +42,18 @@ import { EmailVerificationMailService } from './email-verification-mail.service.
     ],
     exports: [AuthService, AuthGuard, RolesGuard, SessionService, RateLimitService],
 })
+
+//? Request received by AuthModel will reach RateLimitMiddleware first before hitting the AuthController routes.
 export class AuthModule implements NestModule {
     configure(consumer: MiddlewareConsumer): void {
-        consumer.apply(RateLimitMiddleware).forRoutes(AuthController);
+        // consumer.apply(RateLimitMiddleware).forRoutes(AuthController);           //* all routes reach middleware
+        consumer
+      .apply(RateLimitMiddleware)
+      .forRoutes(
+        { path: '*', method: RequestMethod.POST },                                  //* POST, PUT, PATCH routes reach middleware and Define which endpoint are allowed to use ratelimit on rateLimit.middleware.ts 
+        { path: '*', method: RequestMethod.PUT },
+        { path: '*', method: RequestMethod.PATCH },
+      );
     }
 }
  
