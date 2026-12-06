@@ -56,9 +56,7 @@ function escapeXml(value: string) {
 }
 
 function ringToKmlCoordinates(ring: GeoJSON.Position[]) {
-  return ring
-    .map((position) => position.slice(0, 3).join(","))
-    .join(" ");
+  return ring.map((position) => position.slice(0, 3).join(",")).join(" ");
 }
 
 function polygonToKml(rings: GeoJSON.Position[][]) {
@@ -172,12 +170,13 @@ export default function BoundaryControls({
 
   return (
     <>
-      <section className="mt-[0.8rem] px-6 py-[22px] print:hidden border-b border-[#dce5e8]">
+      {/* <section className="mt-[0.8rem] px-6 py-[22px] print:hidden border-b border-[#dce5e8]">
         <h2 className="mb-3 text-[1rem] font-bold tracking-[.07em] uppercase">
           Define boundary
         </h2>
         <p className="mt-2 mb-3 text-[.87rem] leading-[1.5]">
-          Draw or upload up to 3 polygons. Multiple polygons are analyzed where they all overlap.
+          Draw or upload up to 3 polygons. Multiple polygons are analyzed where
+          they all overlap.
         </p>
         <div className="flex space-x-2">
           <label
@@ -206,14 +205,18 @@ export default function BoundaryControls({
                 event.target.value = "";
               }}
             />
-            <span className="shrink-0 font-semibold">
-              Choose
-            </span>
+            <span className="shrink-0 font-semibold">Choose</span>
             <span className="truncate font-bold">
               GeoJSON or zipped shapefile
             </span>
           </label>
-          <Button variant="secondary" onClick={onClear} disabled={busy} size="small" className="">
+          <Button
+            variant="secondary"
+            onClick={onClear}
+            disabled={busy}
+            size="small"
+            className=""
+          >
             Clear
           </Button>
         </div>
@@ -221,6 +224,25 @@ export default function BoundaryControls({
         <p className="mt-1  text-[.78rem] leading-[1.5] font-bold text-[#71858b] [overflow-wrap:anywhere]">
           {selections.length} of 3 polygons selected
         </p>
+        <ul className="mt-2 space-y-1 ">
+          {selections.map(({ label }, index) => (
+            <li
+              key={index}
+              className="flex items-center justify-between gap-2 text-sm"
+            >
+              <span className="truncate">{label}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onRemove(index)}
+                aria-label={`Remove polygon ${index + 1}`}
+                className="text-[#a33432]"
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
         {selections.length > 0 && (
           <>
             <div className="mt-2 flex gap-2">
@@ -263,14 +285,6 @@ export default function BoundaryControls({
                 {downloadError}
               </p>
             )}
-            <ul className="mt-2 space-y-1">
-              {selections.map(({ label }, index) => (
-                <li key={index} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="truncate">{label}</span>
-                  <button type="button" disabled={busy} onClick={() => onRemove(index)} aria-label={`Remove polygon ${index + 1}`} className="text-[#a33432]">Remove</button>
-                </li>
-              ))}
-            </ul>
           </>
         )}
         <label
@@ -293,6 +307,185 @@ export default function BoundaryControls({
         </p>
         <Button
           className="mt-5 text-center"
+          disabled={busy || selections.length === 0}
+          onClick={onAnalyze}
+        >
+          {busy ? "Analyzing…" : "Analyze Polygon"}
+        </Button>
+      </section> */}
+
+      <section className="mt-3 border-b border-[#dce5e8] px-5 py-6 print:hidden">
+        <h2 className="mb-3 text-base font-bold uppercase tracking-[0.07em] text-[#183c40]">
+          Define boundary
+        </h2>
+
+        <p className="mb-3 text-[13px] leading-[1.5] text-[#34443b]">
+          Draw or upload up to 3 polygons. Multiple polygons are analyzed where
+          they all overlap.
+        </p>
+
+        {/* Upload boundary */}
+        <div className="flex gap-2">
+          <label
+            htmlFor={fileInputId}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3
+      rounded-md border border-[#CBD5CC] bg-[#F7F9F6] px-2 py-2
+      text-[13px] text-[#34443B] shadow-sm transition-colors
+      hover:border-[#477A59] hover:bg-[#F0F5F0]
+      focus-within:ring-2 focus-within:ring-[#477A59]/20"
+          >
+            <input
+              id={fileInputId}
+              className="sr-only"
+              aria-label="Upload boundary"
+              type="file"
+              accept=".geojson,.json,.zip"
+              disabled={busy || selections.length >= 3}
+              onChange={(event) => {
+                onFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+
+            <span className="shrink-0 font-semibold">Choose</span>
+            <span className="truncate font-bold">
+              GeoJSON or zipped shapefile
+            </span>
+          </label>
+
+          <Button
+            variant="secondary"
+            size="small"
+            onClick={onClear}
+            disabled={busy}
+            className="shrink-0"
+          >
+            Clear
+          </Button>
+        </div>
+
+        <p className="mt-2 text-[12px] font-bold leading-[1.5] text-[#71858b]">
+          {selections.length} of 3 polygons selected
+        </p>
+
+        {/* Selected polygons */}
+        <ul className="mt-2 space-y-1">
+          {selections.map(({ label }, index) => (
+            <li
+              key={index}
+              className="flex items-center font-semibold justify-between w-[70%] justify-self-center gap-2 text-[13px]"
+            >
+              <span className="truncate text-[#34443b]">{label}</span>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onRemove(index)}
+                aria-label={`Remove polygon ${index + 1}`}
+                className="shrink-0 text-[#c72725] transition-colors hover:text-[#571b1b]"
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        {/* Download options */}
+        {selections.length > 0 && (
+          <>
+            <div className="mt-5 flex gap-2">
+              <label htmlFor={downloadFormatId} className="sr-only">
+                Download format
+              </label>
+
+              <select
+                id={downloadFormatId}
+                value={downloadFormat}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (
+                    value === "geojson" ||
+                    value === "kml" ||
+                    value === "shapefile"
+                  ) {
+                    setDownloadFormat(value);
+                  }
+                }}
+                className="h-10 min-w-0 flex-1 rounded-md border
+          border-[#CBD5CC] bg-white px-2 text-[13px] text-[#34443B]
+          outline-none transition-colors focus:border-[#477A59]
+          focus:ring-2 focus:ring-[#477A59]/15"
+              >
+                <option value="geojson">GeoJSON (.geojson)</option>
+                <option value="kml">KML (.kml)</option>
+                <option value="shapefile">Shapefile (.zip)</option>
+              </select>
+
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={() => void downloadSelectedPolygons()}
+                className="shrink-0 flex justify-center items-center"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="lucide lucide-download preview-icon"
+                >
+                  <path d="M12 15V3" />
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <path d="m7 10 5 5 5-5" />
+                </svg>
+              </Button>
+            </div>
+
+            {downloadFormat === "shapefile" && (
+              <p className="mt-1 text-xs text-[#71858b]">
+                Shapefile files are packaged together in a ZIP archive.
+              </p>
+            )}
+
+            {downloadError && (
+              <p role="alert" className="mt-1 text-sm text-[#a33432]">
+                {downloadError}
+              </p>
+            )}
+          </>
+        )}
+
+        {/* Report name */}
+        <label
+          htmlFor={nameInputId}
+          className="mb-1 mt-6 block text-[12px] font-semibold text-[#34443b]"
+        >
+          Report name (optional)
+        </label>
+
+        <InputField
+          id={nameInputId}
+          type="text"
+          value={name}
+          maxLength={200}
+          disabled={busy}
+          placeholder="e.g. Flood assessment"
+          onChange={(event) => onNameChange(event.target.value)}
+          className="w-full"
+        />
+
+        <p className="mt-1 text-[11px] text-[#71858b]">
+          (provide a report name before analyzing the polygon)
+        </p>
+
+        {/* Analyze */}
+        <Button
+          className="mt-6 w-full text-center"
           disabled={busy || selections.length === 0}
           onClick={onAnalyze}
         >

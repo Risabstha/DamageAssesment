@@ -9,19 +9,30 @@ import SavedReports from "../components/watershed/SavedReports";
 import Map from "../components/watershed/Map";
 import type { MapHandle } from "../components/watershed/Map";
 import WatershedLayout from "../layouts/watershed/WatershedLayout";
-import type { Geometry, MapLayers, Report, ReportHistory, Results } from "../types/watershed";
+import type {
+  Geometry,
+  MapLayers,
+  Report,
+  ReportHistory,
+  Results,
+} from "../types/watershed";
 import type { BaseMap } from "../utils/watershed/baseMap";
+import { toast } from "react-toastify";
 
 const REPORTS_PER_PAGE = 10;
 const MAX_BOUNDARIES = 3;
 
 //?  "geometry" is GeoJSON Polygon or MultiPolygon  |||   "label" is the human-readable name shown in the UI for each polygon in the boundary list
-//?  Where each label comes from 
+//?  Where each label comes from
 //*   1. Drawing on the map — onDraw      |||       2. Uploading a file — selectFile      |||     3. Opening a saved report — getSavedReport
-type Selection = { geometry: Geometry; label: string };  
+type Selection = { geometry: Geometry; label: string };
 
 const EMPTY_HISTORY: ReportHistory = {
-  reports: [], page: 1, limit: REPORTS_PER_PAGE, total: 0, totalPages: 0,
+  reports: [],
+  page: 1,
+  limit: REPORTS_PER_PAGE,
+  total: 0,
+  totalPages: 0,
 };
 
 export default function WatershedPage() {
@@ -44,7 +55,7 @@ export default function WatershedPage() {
   const [baseMap, setBaseMap] = useState<BaseMap>("osm");
   const [layers, setLayers] = useState<MapLayers | null>(null);
   const [layersLoading, setLayersLoading] = useState(false);
-  const layersRequest = useRef(0);    //* identifies the latest analysis so a slower, older layers response is ignored
+  const layersRequest = useRef(0); //* identifies the latest analysis so a slower, older layers response is ignored
 
   //? building footprints and ward boundaries belong to one analysis, so they are removed whenever its results are
   const clearLayers = useCallback(() => {
@@ -53,26 +64,43 @@ export default function WatershedPage() {
     setLayersLoading(false);
   }, []);
 
-  const updateSelections = useCallback((next: Selection[], fit: boolean) => {
-    selectionsRef.current = next;
-    setSelections(next);
-    setGeometry(null);
-    setResults(null);
-    setReportId(null);
-    clearLayers();
-    mapRef.current?.showGeometries(next.map(selection => selection.geometry), fit);
-  }, [clearLayers]);
+  const updateSelections = useCallback(
+    (next: Selection[], fit: boolean) => {
+      selectionsRef.current = next;
+      setSelections(next);
+      setGeometry(null);
+      setResults(null);
+      setReportId(null);
+      clearLayers();
+      mapRef.current?.showGeometries(
+        next.map((selection) => selection.geometry),
+        fit,
+      );
+    },
+    [clearLayers],
+  );
 
-  const onDraw = useCallback((value: Geometry) => {
-    if (busyRef.current) return;
-    const current = selectionsRef.current;
-    if (current.length >= MAX_BOUNDARIES) {
-      setMessage("Select at most 3 polygons. Remove one before adding another.");
-      return;
-    }
-    setMessage("");
-    updateSelections([...current, { geometry: value, label: `Drawn polygon ${current.length + 1}` }], false);
-  }, [updateSelections]);
+  const onDraw = useCallback(
+    (value: Geometry) => {
+      if (busyRef.current) return;
+      const current = selectionsRef.current;
+      if (current.length >= MAX_BOUNDARIES) {
+        setMessage(
+          "Select at most 3 polygons. Remove one before adding another.",
+        );
+        return;
+      }
+      setMessage("");
+      updateSelections(
+        [
+          ...current,
+          { geometry: value, label: `Polygon ${current.length + 1}` },
+        ],
+        false,
+      );
+    },
+    [updateSelections],
+  );
 
   async function refresh(page = 1) {
     setHistoryBusy(true);
@@ -81,8 +109,15 @@ export default function WatershedPage() {
       let nextHistory = session.username
         ? await watershedApi.getReports(page, REPORTS_PER_PAGE)
         : EMPTY_HISTORY;
-      if (session.username && nextHistory.totalPages > 0 && page > nextHistory.totalPages) {
-        nextHistory = await watershedApi.getReports(nextHistory.totalPages, REPORTS_PER_PAGE);
+      if (
+        session.username &&
+        nextHistory.totalPages > 0 &&
+        page > nextHistory.totalPages
+      ) {
+        nextHistory = await watershedApi.getReports(
+          nextHistory.totalPages,
+          REPORTS_PER_PAGE,
+        );
       }
       if (nextHistory.total === 0) nextHistory = EMPTY_HISTORY;
       setUser(session.username);
@@ -152,12 +187,24 @@ export default function WatershedPage() {
     try {
       const { geometries } = await watershedApi.uploadBoundary(selected);
       if (selectionsRef.current.length + geometries.length > MAX_BOUNDARIES) {
-        setMessage("Select at most 3 polygons. Remove one before adding this file.");
+        setMessage(
+          "Select at most 3 polygons. Remove one before adding this file.",
+        );
         return;
       }
-      updateSelections([...selectionsRef.current, ...geometries.map((geometry, index) => ({
-        geometry, label: geometries.length > 1 ? `${selected.name} (${index + 1})` : selected.name,
-      }))], true);
+      updateSelections(
+        [
+          ...selectionsRef.current,
+          ...geometries.map((geometry, index) => ({
+            geometry,
+            label:
+              geometries.length > 1
+                ? `${selected.name} (${index + 1})`
+                : selected.name,
+          })),
+        ],
+        true,
+      );
     } catch (error) {
       setMessage(errorMessage(error, "Could not read the file."));
     } finally {
@@ -178,7 +225,9 @@ export default function WatershedPage() {
     setResults(null);
     clearLayers();
     try {
-      const geometries = selectionsRef.current.map(selection => selection.geometry);            //* from selectionsRef useRef : we are using map() function to itterate and get geometry from each selection and store it in geometries array  and not select labels 
+      const geometries = selectionsRef.current.map(
+        (selection) => selection.geometry,
+      ); //* from selectionsRef useRef : we are using map() function to itterate and get geometry from each selection and store it in geometries array  and not select labels
 
       /*
       ? If there is one polygon, 
@@ -199,8 +248,11 @@ export default function WatershedPage() {
                   "name": "Two sub-areas"
                 } 
        */
-      const boundary = geometries.length === 1 ? { geometry: geometries[0], name } : { geometries, name };          //* name is empty if user doesn't provide one before analysis, but the backend will still save the report with a default name if the user is logged in       
-      const data = await watershedApi.analyzeWatershed(boundary);                                                    //* sends GeoJson with geometry and name
+      const boundary =
+        geometries.length === 1
+          ? { geometry: geometries[0], name }
+          : { geometries, name }; //* name is empty if user doesn't provide one before analysis, but the backend will still save the report with a default name if the user is logged in
+      const data = await watershedApi.analyzeWatershed(boundary); //* sends GeoJson with geometry and name
       showGeometry(data.geometry);
       setResults(data.results);
       setReportId(data.report_id);
@@ -219,7 +271,12 @@ export default function WatershedPage() {
     setUser(username);
     setHistory(EMPTY_HISTORY);
     void refresh().catch((error: unknown) => {
-      setMessage(errorMessage(error, "Signed in, but report history could not be loaded."));
+      setMessage(
+        errorMessage(
+          error,
+          "Signed in, but report history could not be loaded.",
+        ),
+      );
     });
   }
 
@@ -238,7 +295,9 @@ export default function WatershedPage() {
     try {
       const report = await watershedApi.getReport(id);
       setName(report.name);
-      selectionsRef.current = [{ geometry: report.geometry, label: "Saved report boundary" }];
+      selectionsRef.current = [
+        { geometry: report.geometry, label: "Saved report boundary" },
+      ];
       setSelections(selectionsRef.current);
       showGeometry(report.geometry);
       setResults(report.results);
@@ -250,7 +309,9 @@ export default function WatershedPage() {
       void watershedApi
         .getReportLayers(id)
         .catch((error: unknown): MapLayers => {
-          const failure = { error: errorMessage(error, "Could not load map layers.") };
+          const failure = {
+            error: errorMessage(error, "Could not load map layers."),
+          };
           return { buildings: failure, wards: failure };
         })
         .then((reportLayers) => {
@@ -294,84 +355,97 @@ export default function WatershedPage() {
 
   return (
     <>
-    <div className={previewOpen ? "print:hidden" : undefined} inert={previewOpen}>
-    <WatershedLayout
-      sidebar={
-        <>
-          <BoundaryControls
-            selections={selections}
-            busy={busy}                                       //* whether an analysis is in progress
-            name={name}                                       //* name of the report initially empty if new
-            onNameChange={setName}                            //* called when the report name changes and updates setName state
-            onFile={(selected) => void selectFile(selected)}  //* called when a polygon file is selected
-            onClear={clearBoundary}                           //* called to clear the polygon from the map
-            onRemove={(index) => {
-              setMessage("");
-              updateSelections(selectionsRef.current.filter((_, i) => i !== index), false);
-            }}
-            onAnalyze={() => void analyze()}                  //* called to analyze the polygon
-          />
-          {message && (
-            <p
-              role="alert"
-              className="mt-2 mb-3 rounded-md bg-[#fff1ef] p-2.5 text-[.87rem] leading-[1.5] text-[#a33432] [overflow-wrap:anywhere]"
-            >
-              {message}
-            </p>
-          )}
-          {results && (
-            <ResultSummary
-              results={results}
-              user={user}
-              reportId={reportId}
-              busy={busy}
-              onSave={() => void analyze()}
-              onPreview={() => {
-                previewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                setPreviewOpen(true);
-              }}
-            />
-          )}
+      <div
+        className={previewOpen ? "print:hidden" : undefined}
+        inert={previewOpen}
+      >
+        <WatershedLayout
+          sidebar={
+            <>
+              <BoundaryControls
+                selections={selections}
+                busy={busy} //* whether an analysis is in progress
+                name={name} //* name of the report initially empty if new
+                onNameChange={setName} //* called when the report name changes and updates setName state
+                onFile={(selected) => void selectFile(selected)} //* called when a polygon file is selected
+                onClear={clearBoundary} //* called to clear the polygon from the map
+                onRemove={(index) => {
+                  setMessage("");
+                  updateSelections(
+                    selectionsRef.current.filter((_, i) => i !== index),
+                    false,
+                  );
+                }}
+                onAnalyze={() => void analyze()} //* called to analyze the polygon
+              />
+              {message && (
+                <p
+                  role="alert"
+                  className="mt-2 mb-3 border-b mx-2 rounded-md bg-[#fff1ef] p-2.5 text-[.87rem] leading-[1.5] text-[#a33432] [overflow-wrap:anywhere]"
+                >
+                  {message}
+                  {toast.error(message, {
+                    position: "top-right",
+                    autoClose: 4000,
+                  })}
+                </p>
+              )}
+              {results && (
+                <ResultSummary
+                  results={results}
+                  user={user}
+                  reportId={reportId}
+                  busy={busy}
+                  onSave={() => void analyze()}
+                  onPreview={() => {
+                    previewTrigger.current =
+                      document.activeElement instanceof HTMLElement
+                        ? document.activeElement
+                        : null;
+                    setPreviewOpen(true);
+                  }}
+                />
+              )}
 
-          <SavedReports
-            user={user}
-            reports={history.reports}
-            page={history.page}
-            totalPages={history.totalPages}
-            busy={busy || historyBusy || sessionLoading}
-            onPageChange={(page) => void changeHistoryPage(page)}
-            onAuthenticated={authenticated}
-            onLogout={() => void logout()}
-            onOpen={(id) => void getSavedReport(id)}
-            onRename={(report) => void renameReport(report)}
-            onDelete={(id) => void deleteReport(id)}
+              <SavedReports
+                user={user}
+                reports={history.reports}
+                page={history.page}
+                totalPages={history.totalPages}
+                busy={busy || historyBusy || sessionLoading}
+                onPageChange={(page) => void changeHistoryPage(page)}
+                onAuthenticated={authenticated}
+                onLogout={() => void logout()}
+                onOpen={(id) => void getSavedReport(id)}
+                onRename={(report) => void renameReport(report)}
+                onDelete={(id) => void deleteReport(id)}
+              />
+            </>
+          }
+        >
+          <Map
+            ref={mapRef} //* polygon geometry is displayed and controlled through this ref
+            onDraw={onDraw}
+            overlay={results?.lulc_overlay ?? null}
+            baseMap={baseMap}
+            onBaseMapChange={setBaseMap}
+            layers={layers}
+            layersLoading={layersLoading}
           />
-        </>
-      }
-    >
-      <Map
-        ref={mapRef}              //* polygon geometry is displayed and controlled through this ref
-        onDraw={onDraw}
-        overlay={results?.lulc_overlay ?? null}
-        baseMap={baseMap}
-        onBaseMapChange={setBaseMap}
-        layers={layers}
-        layersLoading={layersLoading}
-      />
-    </WatershedLayout>
-    </div>
-    {previewOpen && results && geometry && (
-      <ReportPreview
-        geometry={geometry}
-        results={results}
-        name={name}
-        baseMap={baseMap}
-        onClose={() => {
-          setPreviewOpen(false);
-          requestAnimationFrame(() => previewTrigger.current?.focus());
-        }}
-      />
-    )}
+        </WatershedLayout>
+      </div>
+      {previewOpen && results && geometry && (
+        <ReportPreview
+          geometry={geometry}
+          results={results}
+          name={name}
+          baseMap={baseMap}
+          onClose={() => {
+            setPreviewOpen(false);
+            requestAnimationFrame(() => previewTrigger.current?.focus());
+          }}
+        />
+      )}
     </>
   );
 }
