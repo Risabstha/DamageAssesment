@@ -27,8 +27,7 @@
   background: #6a6a7b;
 }
 
-/* Hydrology station popup and tooltip styles */
-.hydrology-station-popup .leaflet-popup-content-wrapper,
+/* Hydrology station tooltip styles */
 .leaflet-tooltip.hydrology-station-tooltip {
   border: 0;
   background: transparent;
@@ -36,16 +35,12 @@
   box-shadow: none;
 }
 
-.hydrology-station-popup .leaflet-popup-content {
-  margin: 0;
+.hydrology-station-tooltip-content {
+  position: relative;
 }
 
-.hydrology-station-popup .leaflet-popup-tip-container,
-.hydrology-station-tooltip::before {
-  display: none;
-}
-
-.hydrology-station-popup a.leaflet-popup-close-button {
+.hydrology-station-tooltip-close {
+  position: absolute;
   top: 10px;
   right: 10px;
   width: 24px;
@@ -55,10 +50,11 @@
   color: #475569;
   font-size: 20px;
   line-height: 24px;
+  cursor: pointer;
 }
 
-.hydrology-station-popup a.leaflet-popup-close-button:hover,
-.hydrology-station-popup a.leaflet-popup-close-button:focus-visible {
+.hydrology-station-tooltip-close:hover,
+.hydrology-station-tooltip-close:focus-visible {
   background: #e2e8f0;
   color: #0f172a;
 }

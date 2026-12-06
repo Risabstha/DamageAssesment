@@ -5,6 +5,11 @@ type Props = {
   stale: boolean;
 };
 
+function formatCollectedDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Not available" : date.toLocaleString();
+}
+
 export default function HydrologyStationDetails({ station, stale }: Props) {
 
   //? fields is an array of label-value pairs representing the station details to display
@@ -30,7 +35,7 @@ export default function HydrologyStationDetails({ station, stale }: Props) {
   fields.push(
     ["District", station.district ?? "Not provided"],
     ["Description", station.description ?? "Not provided"],
-    ["Last collected", new Date(station.fetched_at).toLocaleString()],
+    ["Last collected", formatCollectedDate(station.fetched_at)],
   );
 
   if (stale)

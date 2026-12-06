@@ -1,9 +1,100 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import Button from "../common/Button";
 import InputField from "../common/InputField";
+import type { Geometry } from "../../types/watershed";
+
+type Selection = { geometry: Geometry; label: string };
+type DownloadFormat = "geojson" | "kml" | "shapefile";
+type BoundaryFeatureCollection = GeoJSON.FeatureCollection<
+  Geometry,
+  { name: string }
+>;
+
+function createBoundaryGeoJson(
+  selections: Selection[],
+): BoundaryFeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: selections.map(({ geometry, label }) => ({
+      type: "Feature",
+      geometry,
+      properties: { name: label },
+    })),
+  };
+}
+
+function createShapefileGeoJson(
+  geoJson: BoundaryFeatureCollection,
+): GeoJSON.FeatureCollection<GeoJSON.MultiPolygon, { name: string }> {
+  return {
+    type: "FeatureCollection",
+    features: geoJson.features.map((feature) => ({
+      type: "Feature",
+      geometry:
+        feature.geometry.type === "Polygon"
+          ? {
+              type: "MultiPolygon",
+              coordinates: [feature.geometry.coordinates],
+            }
+          : feature.geometry,
+      properties: feature.properties,
+    })),
+  };
+}
+
+function escapeXml(value: string) {
+  return value.replace(/[<>&'"]/g, (character) => {
+    const entities: Record<string, string> = {
+      "<": "&lt;",
+      ">": "&gt;",
+      "&": "&amp;",
+      "'": "&apos;",
+      '"': "&quot;",
+    };
+    return entities[character];
+  });
+}
+
+function ringToKmlCoordinates(ring: GeoJSON.Position[]) {
+  return ring
+    .map((position) => position.slice(0, 3).join(","))
+    .join(" ");
+}
+
+function polygonToKml(rings: GeoJSON.Position[][]) {
+  const [outerRing, ...innerRings] = rings;
+  const innerBoundaries = innerRings
+    .map(
+      (ring) =>
+        `<innerBoundaryIs><LinearRing><coordinates>${ringToKmlCoordinates(ring)}</coordinates></LinearRing></innerBoundaryIs>`,
+    )
+    .join("");
+
+  return `<Polygon><outerBoundaryIs><LinearRing><coordinates>${ringToKmlCoordinates(outerRing)}</coordinates></LinearRing></outerBoundaryIs>${innerBoundaries}</Polygon>`;
+}
+
+function createKml(geoJson: BoundaryFeatureCollection) {
+  const placemarks = geoJson.features
+    .map(({ geometry, properties }) => {
+      const polygons =
+        geometry.type === "Polygon"
+          ? [geometry.coordinates]
+          : geometry.coordinates;
+      const polygonElements = polygons.map(polygonToKml).join("");
+      const geometryElement =
+        geometry.type === "Polygon"
+          ? polygonElements
+          : `<MultiGeometry>${polygonElements}</MultiGeometry>`;
+
+      return `<Placemark><name>${escapeXml(properties.name)}</name>${geometryElement}</Placemark>`;
+    })
+    .join("");
+
+  return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>${placemarks}</Document></kml>`;
+}
 
 type Props = {
-  selections: string[];
+  selections: Selection[];
   busy: boolean;
   name: string;
   onNameChange: (name: string) => void;
@@ -25,6 +116,60 @@ export default function BoundaryControls({
 }: Props) {
   const fileInputId = useId();
   const nameInputId = useId();
+  const downloadFormatId = useId();
+  const [downloadFormat, setDownloadFormat] =
+    useState<DownloadFormat>("geojson");
+  const [downloadError, setDownloadError] = useState("");
+
+  function downloadFile(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  async function downloadSelectedPolygons() {
+    setDownloadError("");
+
+    try {
+      const geoJson = createBoundaryGeoJson(selections);
+      if (downloadFormat === "geojson") {
+        downloadFile(
+          new Blob([JSON.stringify(geoJson, null, 2)], {
+            type: "application/geo+json",
+          }),
+          "boundary.geojson",
+        );
+      } else if (downloadFormat === "kml") {
+        downloadFile(
+          new Blob([createKml(geoJson)], {
+            type: "application/vnd.google-earth.kml+xml",
+          }),
+          "boundary.kml",
+        );
+      } else {
+        const { zip } = await import("@mapbox/shp-write");
+        const shapefile = await zip<"blob">(createShapefileGeoJson(geoJson), {
+          filename: "boundary",
+          outputType: "blob",
+          compression: "STORE",
+          types: { polygon: "boundary" },
+        });
+        downloadFile(shapefile, "boundary.zip");
+      }
+    } catch (error) {
+      setDownloadError(
+        error instanceof Error
+          ? `Could not create the download: ${error.message}`
+          : "Could not create the download.",
+      );
+    }
+  }
+
   return (
     <>
       <section className="mt-[0.8rem] px-6 py-[22px] print:hidden border-b border-[#dce5e8]">
@@ -77,14 +222,56 @@ export default function BoundaryControls({
           {selections.length} of 3 polygons selected
         </p>
         {selections.length > 0 && (
-          <ul className="mt-2 space-y-1">
-            {selections.map((label, index) => (
-              <li key={index} className="flex items-center justify-between gap-2 text-sm">
-                <span className="truncate">{label}</span>
-                <button type="button" disabled={busy} onClick={() => onRemove(index)} aria-label={`Remove polygon ${index + 1}`} className="text-[#a33432]">Remove</button>
-              </li>
-            ))}
-          </ul>
+          <>
+            <div className="mt-2 flex gap-2">
+              <label htmlFor={downloadFormatId} className="sr-only">
+                Download format
+              </label>
+              <select
+                id={downloadFormatId}
+                value={downloadFormat}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (
+                    value === "geojson" ||
+                    value === "kml" ||
+                    value === "shapefile"
+                  )
+                    setDownloadFormat(value);
+                }}
+                className="min-w-0 flex-1 rounded-md border border-[#CBD5CC] bg-white px-2 text-sm text-[#34443B]"
+              >
+                <option value="geojson">GeoJSON (.geojson)</option>
+                <option value="kml">KML (.kml)</option>
+                <option value="shapefile">Shapefile (.zip)</option>
+              </select>
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={() => void downloadSelectedPolygons()}
+              >
+                Download
+              </Button>
+            </div>
+            {downloadFormat === "shapefile" && (
+              <p className="mt-1 text-[.75rem] text-[#71858b]">
+                Shapefile files are packaged together in a ZIP archive.
+              </p>
+            )}
+            {downloadError && (
+              <p role="alert" className="mt-1 text-sm text-[#a33432]">
+                {downloadError}
+              </p>
+            )}
+            <ul className="mt-2 space-y-1">
+              {selections.map(({ label }, index) => (
+                <li key={index} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="truncate">{label}</span>
+                  <button type="button" disabled={busy} onClick={() => onRemove(index)} aria-label={`Remove polygon ${index + 1}`} className="text-[#a33432]">Remove</button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
         <label
           htmlFor={nameInputId}

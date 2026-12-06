@@ -490,15 +490,13 @@ const Map = forwardRef<MapHandle, Props>(function Map(
       <p className="hidden text-xs print:block">
         <MapAttribution baseMap={baseMap} />
       </p>
-      {stationDetails.map(({ station, stale, tooltip, popup }) => (
-        <HydrologyStationPortals
-          key={station.id}
-          station={station}
-          stale={stale}
-          tooltip={tooltip}
-          popup={popup}
-        />
-      ))}
+      {stationDetails.map(({ station, stale, tooltip }) =>
+        createPortal(
+          <HydrologyStationDetails station={station} stale={stale} />,
+          tooltip,
+          String(station.id),
+        ),
+      )}
       {wardDetails &&
         createPortal(
           <div className="min-w-[190px] whitespace-normal text-[.8rem] leading-5">
@@ -571,26 +569,3 @@ const Map = forwardRef<MapHandle, Props>(function Map(
 });
 
 export default Map;
-
-function HydrologyStationPortals({
-  station,
-  stale,
-  tooltip,
-  popup,
-}: StationDetailsTarget) {
-  return (
-    <>
-      {/* This renders station details inside two Leaflet containers: one for
-          the tooltip and one for the popup. createPortal is used to render
-          the details into the specified DOM nodes. */}
-      {createPortal(
-        <HydrologyStationDetails station={station} stale={stale} />,
-        tooltip,
-      )}
-      {createPortal(
-        <HydrologyStationDetails station={station} stale={stale} />,
-        popup,
-      )}
-    </>
-  );
-}

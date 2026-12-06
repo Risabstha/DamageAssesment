@@ -299,7 +299,7 @@ export default function WatershedPage() {
       sidebar={
         <>
           <BoundaryControls
-            selections={selections.map(selection => selection.label)}
+            selections={selections}
             busy={busy}                                       //* whether an analysis is in progress
             name={name}                                       //* name of the report initially empty if new
             onNameChange={setName}                            //* called when the report name changes and updates setName state
