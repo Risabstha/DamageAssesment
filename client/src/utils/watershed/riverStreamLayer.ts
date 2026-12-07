@@ -32,7 +32,7 @@ export function createRiverStreamLayer(
   map: L.Map,
   isPrinting: () => boolean,
   onState: (state: RiverLayerState) => void,
-  onSelect: (feature: RiverFeature | null) => void,
+  onSelect: (features: RiverFeature[]) => void,
 ) {
   const pane = map.createPane("river-streams");
   pane.style.zIndex = "450";
@@ -42,18 +42,18 @@ export function createRiverStreamLayer(
     pane: "river-streams",
     tolerance: 6,
   });
-  let selectedId: RiverFeature["id"] | null = null;
-  let selectedLayer: L.Path | null = null;
+  const selected = new Map<number, RiverFeature>();
+  const selectedLayers = new Map<number, L.Path>();
   const layer = L.geoJSON(undefined, {
     renderer,
     interactive: true,
     style: (feature) =>
-      selectedId !== null && feature?.id === selectedId
+      typeof feature?.id === "number" && selected.has(feature.id)
         ? SELECTED_STYLE
         : BASE_STYLE,
     onEachFeature(feature, featureLayer) {
-      if (selectedId !== null && feature.id === selectedId)
-        selectedLayer = featureLayer as L.Path;
+      if (typeof feature.id === "number" && selected.has(feature.id))
+        selectedLayers.set(feature.id, featureLayer as L.Path);
     },
   } as L.GeoJSONOptions);
 
@@ -67,29 +67,41 @@ export function createRiverStreamLayer(
   }
 
   function clearSelection() {
-    selectedLayer?.setStyle(BASE_STYLE);
-    selectedLayer = null;
-    if (selectedId === null) return;
-    selectedId = null;
-    if (!disposed) onSelect(null);
+    if (!selected.size) return;
+    for (const selectedLayer of selectedLayers.values()) selectedLayer.setStyle(BASE_STYLE);
+    selectedLayers.clear();
+    selected.clear();
+    if (!disposed) onSelect([]);
+  }
+
+  function removeSelection(id: number) {
+    if (!selected.delete(id)) return;
+    selectedLayers.get(id)?.setStyle(BASE_STYLE);
+    selectedLayers.delete(id);
+    if (!disposed) onSelect([...selected.values()]);
   }
 
   layer.on("click", (event) => {
     const hit = featureOf(event);
-    if (!hit || hit.feature.id === undefined) return;
-    selectedLayer?.setStyle(BASE_STYLE);
-    selectedId = hit.feature.id;
-    selectedLayer = hit.target;
+    if (!hit || typeof hit.feature.id !== "number") return;
+    if (selected.has(hit.feature.id)) {
+      removeSelection(hit.feature.id);
+      return;
+    }
+    selected.set(hit.feature.id, hit.feature);
+    selectedLayers.set(hit.feature.id, hit.target);
     hit.target.setStyle(SELECTED_STYLE).bringToFront();
-    onSelect(hit.feature);
+    onSelect([...selected.values()]);
   });
   layer.on("mouseover", (event) => {
     const hit = featureOf(event);
-    if (hit && hit.target !== selectedLayer) hit.target.setStyle(HOVER_STYLE);
+    if (hit && (typeof hit.feature.id !== "number" || !selected.has(hit.feature.id)))
+      hit.target.setStyle(HOVER_STYLE);
   });
   layer.on("mouseout", (event) => {
     const hit = featureOf(event);
-    if (hit && hit.target !== selectedLayer) hit.target.setStyle(BASE_STYLE);
+    if (hit && (typeof hit.feature.id !== "number" || !selected.has(hit.feature.id)))
+      hit.target.setStyle(BASE_STYLE);
   });
   const cache: CacheEntry[] = [];
   let enabled = false;
@@ -117,7 +129,7 @@ export function createRiverStreamLayer(
 
   function clearLayer(keepSelection = false) {
     if (!keepSelection) clearSelection();
-    selectedLayer = null;
+    selectedLayers.clear();
     layer.clearLayers();
     currentData = null;
     renderedComplete = false;
@@ -237,6 +249,7 @@ export function createRiverStreamLayer(
     },
     retry: update,
     clearSelection,
+    removeSelection,
     dispose() {
       disposed = true;
       map.off("moveend", update);

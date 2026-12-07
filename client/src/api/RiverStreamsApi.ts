@@ -43,3 +43,22 @@ export async function getRiverBuffer(
     })
   ).data;
 }
+
+export type CombinedRiverBuffer = GeoJSON.Feature<
+  GeoJSON.Polygon | GeoJSON.MultiPolygon,
+  { stream_ids: number[]; distance_m: number; area_km2: number }
+>;
+
+export async function getRiverBuffers(
+  streamIds: number[],
+  distance: number,
+  signal: AbortSignal,
+) {
+  return (
+    await api.post<CombinedRiverBuffer>(
+      "/watershed/river-streams/buffer",
+      { stream_ids: streamIds, distance },
+      { signal },
+    )
+  ).data;
+}

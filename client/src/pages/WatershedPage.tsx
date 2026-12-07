@@ -5,6 +5,7 @@ import * as watershedApi from "../api/WatershedApi";
 import BoundaryControls from "../components/watershed/BoundaryControls";
 import ResultSummary from "../components/watershed/ResultSummary";
 import ReportPreview from "../components/watershed/ReportPreview";
+import AuthModal from "../components/watershed/AuthModal";
 import SavedReports from "../components/watershed/SavedReports";
 import Map from "../components/watershed/Map";
 import type { MapHandle } from "../components/watershed/Map";
@@ -38,6 +39,7 @@ const EMPTY_HISTORY: ReportHistory = {
 export default function WatershedPage() {
   const mapRef = useRef<MapHandle>(null);
   const previewTrigger = useRef<HTMLElement | null>(null);
+  const previewRequest = useRef(0);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [selections, setSelections] = useState<Selection[]>([]);
   const selectionsRef = useRef<Selection[]>([]);
@@ -52,6 +54,9 @@ export default function WatershedPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewAuthOpen, setPreviewAuthOpen] = useState(false);
+  const [previewChecking, setPreviewChecking] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const [baseMap, setBaseMap] = useState<BaseMap>("osm");
   const [layers, setLayers] = useState<MapLayers | null>(null);
   const [layersLoading, setLayersLoading] = useState(false);
@@ -281,6 +286,9 @@ export default function WatershedPage() {
   }
 
   async function logout() {
+    previewRequest.current++;
+    setPreviewChecking(false);
+    setPreviewOpen(false);
     try {
       await authApi.logout();
       clearBoundary();
@@ -343,8 +351,9 @@ export default function WatershedPage() {
     if (newName === null) return;
     setHistoryBusy(true);
     try {
-      await watershedApi.renameReport(report.id, newName);
-      if (report.id === reportId) setName(newName);
+      const renamed = await watershedApi.renameReport(report.id, newName);
+      if (report.id === reportId) setName(renamed.name);
+      setMessage("");
       await refresh(history.page);
     } catch (error) {
       setMessage(errorMessage(error, "Could not rename report."));
@@ -353,10 +362,51 @@ export default function WatershedPage() {
     }
   }
 
+  async function checkPreviewSession(print: boolean) {
+    if (!user || previewChecking) return;
+    if (!print)
+      previewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const request = ++previewRequest.current;
+    setPreviewChecking(true);
+    setPreviewError("");
+    try {
+      const session = await authApi.getSession();
+      if (request !== previewRequest.current) return;
+      if (!session.username) {
+        setUser(null);
+        setHistory(EMPTY_HISTORY);
+        setPreviewOpen(false);
+        setMessage("Your session has expired. Sign in to preview or print reports.");
+        setPreviewAuthOpen(true);
+        return;
+      }
+      setUser(session.username);
+      if (print) window.print();
+      else setPreviewOpen(true);
+    } catch (error) {
+      if (request !== previewRequest.current) return;
+      const message = errorMessage(error, "Could not verify your session.");
+      if (print) setPreviewError(message);
+      else setMessage(message);
+    } finally {
+      if (request === previewRequest.current) setPreviewChecking(false);
+    }
+  }
+
+  function openPreview() {
+    previewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!user) {
+      setMessage("");
+      setPreviewAuthOpen(true);
+    } else {
+      void checkPreviewSession(false);
+    }
+  }
+
   return (
     <>
       <div
-        className={previewOpen ? "print:hidden" : undefined}
+        className={previewOpen || !user ? "print:hidden" : undefined}
         inert={previewOpen}
       >
         <WatershedLayout
@@ -395,15 +445,9 @@ export default function WatershedPage() {
                   results={results}
                   user={user}
                   reportId={reportId}
-                  busy={busy}
+                  busy={busy || sessionLoading || previewChecking}
                   onSave={() => void analyze()}
-                  onPreview={() => {
-                    previewTrigger.current =
-                      document.activeElement instanceof HTMLElement
-                        ? document.activeElement
-                        : null;
-                    setPreviewOpen(true);
-                  }}
+                  onPreview={openPreview}
                 />
               )}
 
@@ -434,13 +478,30 @@ export default function WatershedPage() {
           />
         </WatershedLayout>
       </div>
-      {previewOpen && results && geometry && (
+      {!user && <p className="hidden print:block">Sign in to preview or print reports.</p>}
+      {previewAuthOpen && (
+        <AuthModal
+          initialView="login"
+          onClose={() => setPreviewAuthOpen(false)}
+          onAuthenticated={(username) => {
+            authenticated(username);
+            setPreviewError("");
+            setPreviewOpen(true);
+          }}
+        />
+      )}
+      {previewOpen && user && results && geometry && (
         <ReportPreview
           geometry={geometry}
           results={results}
           name={name}
           baseMap={baseMap}
+          printChecking={previewChecking}
+          printError={previewError}
+          onPrint={() => void checkPreviewSession(true)}
           onClose={() => {
+            previewRequest.current++;
+            setPreviewChecking(false);
             setPreviewOpen(false);
             requestAnimationFrame(() => previewTrigger.current?.focus());
           }}

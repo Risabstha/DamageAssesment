@@ -13,6 +13,9 @@ type Props = {
   name: string;
   baseMap: BaseMap;
   onClose: () => void;
+  onPrint: () => void;
+  printChecking: boolean;
+  printError: string;
 };
 
 function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
@@ -132,7 +135,7 @@ function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
   );
 }
 
-export default function ReportPreview({ geometry, results, name, baseMap, onClose }: Props) {
+export default function ReportPreview({ geometry, results, name, baseMap, onClose, onPrint, printChecking, printError }: Props) {
   const dialog = useRef<HTMLDivElement>(null);
   const [mapLoading, setMapLoading] = useState(true);
 
@@ -165,8 +168,9 @@ export default function ReportPreview({ geometry, results, name, baseMap, onClos
       <div className="mx-auto max-w-[186mm]">
         <div className="mb-3 flex justify-end gap-2 print:hidden">
           <Button variant="secondary" size="small" onClick={onClose}>Close preview</Button>
-          <Button size="small" disabled={mapLoading} onClick={() => window.print()}>Print / save PDF</Button>
+          <Button size="small" disabled={mapLoading || printChecking} onClick={onPrint}>Print / save PDF</Button>
         </div>
+        {printError && <p role="alert" className="mb-3 text-right text-sm text-white print:hidden">{printError}</p>}
         {mapLoading && <p role="status" className="mb-3 text-right text-sm text-white print:hidden">Loading report map…</p>}
         <article className="bg-white px-6 py-7 text-[#172e3b] shadow-xl sm:px-10 print:px-10 print:py-7 print:shadow-none print:[print-color-adjust:exact]">
           <header className="border-b-2 border-[#12776f] pb-5">

@@ -3,7 +3,7 @@ import type { ComponentProps, FormEvent } from "react";
 import { ApiError, errorMessage } from "../../api/Api";
 import * as authApi from "../../api/AuthApi";
 
-type View = "login" | "register" | "verificationSent" | "email" | "otp" | "reset" | "complete";
+type View = "login" | "register" | "verifyAccount" | "verificationSent" | "email" | "otp" | "reset" | "complete";
 type Props = {
   initialView: "login" | "register";
   onClose: () => void;
@@ -13,7 +13,7 @@ type Props = {
 const INPUT_STYLE = "w-full rounded-xl border border-white/20 bg-black px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-slate-300 focus:outline-none focus:ring-1 focus:ring-slate-300 disabled:opacity-60";
 const PRIMARY_STYLE = "w-full cursor-pointer rounded-xl bg-gradient-to-r from-red-600 to-red-700 px-4 py-3 text-sm font-semibold text-white hover:from-red-700 hover:to-red-600 disabled:cursor-not-allowed disabled:opacity-50";
 const LINK_STYLE = "cursor-pointer text-sm font-semibold text-slate-200 hover:text-white disabled:cursor-not-allowed disabled:opacity-50";
-const PASSWORD_HELP = "Use 8-256 characters with uppercase, lowercase and a number, and no whitespace.";
+const PASSWORD_HELP = "Password must consist of uppercase, lowercase and a number, and no whitespace.";
 
 function AuthField({ label, type = "text", ...props }: ComponentProps<"input"> & { label: string }) {
   const id = useId();
@@ -37,7 +37,7 @@ function AuthField({ label, type = "text", ...props }: ComponentProps<"input"> &
 }
 
 function passwordError(password: string, confirmation: string): string | null {
-  if (password.length < 8 || password.length > 256 ||
+  if (password.length < 8 || password.length > 100 ||
       /\s/.test(password) || !/[A-Z]/.test(password) ||
       !/[a-z]/.test(password) || !/[0-9]/.test(password)) return PASSWORD_HELP;
   if (password !== confirmation) return "Passwords do not match.";
@@ -49,6 +49,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
   const titleId = useId();
   const otpInputs = useRef<(HTMLInputElement | null)[]>([]);
   const [view, setView] = useState<View>(initialView);
+  const [verificationReturn, setVerificationReturn] = useState<"login" | "register">(initialView);
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -57,7 +58,6 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
   const [grant, setGrant] = useState<{ token: string; expiresAt: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [errorCode, setErrorCode] = useState<string | undefined>();
   const [notice, setNotice] = useState("");
   const [remainingAttempts, setRemainingAttempts] = useState<number | null>(null);
   const [retryAt, setRetryAt] = useState(0);
@@ -70,6 +70,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
   const recovery = view === "email" || view === "otp" || view === "reset" || view === "complete";
   const step = view === "email" ? 1 : view === "otp" ? 2 : 3;
   const title = view === "login" ? "Welcome back" : view === "register" ? "Create your account"
+    : view === "verifyAccount" ? "Verify account"
     : view === "verificationSent" ? "Check your email"
     : view === "email" ? "Forgot password?" : view === "otp" ? "Check your email"
       : view === "reset" ? "Reset password" : "Password updated";
@@ -96,7 +97,6 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
   function navigate(next: View) {
     setView(next);
     setError("");
-    setErrorCode(undefined);
     setNotice("");
     setPassword("");
     setConfirmation("");
@@ -108,7 +108,6 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
 
   function showError(cause: unknown, fallback: string) {
     setError(errorMessage(cause, fallback));
-    setErrorCode(cause instanceof ApiError ? cause.code : undefined);
     if (cause instanceof ApiError) {
       setRemainingAttempts(cause.remainingAttempts ?? null);
       if (cause.retryAfterSeconds) setRetryAt(Date.now() + cause.retryAfterSeconds * 1000);
@@ -119,7 +118,6 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
     event.preventDefault();
     if (disabled) return;
     setError("");
-    setErrorCode(undefined);
     setNotice("");
     if (view === "login" && !password.trim()) {
       setError("Password cannot be empty.");
@@ -141,6 +139,10 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
     }
     if (view === "reset" && grantExpired) {
       setError("Your reset authorization has expired. Request a new code.");
+      return;
+    }
+    if (view === "verifyAccount") {
+      await resendVerification();
       return;
     }
     setBusy(true);
@@ -197,7 +199,6 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
     if (!email.trim()) { setError("Enter your email address first."); return; }
     setBusy(true);
     setError("");
-    setErrorCode(undefined);
     setNotice("");
     try {
       const result = await authApi.resendVerification(email.trim());
@@ -264,6 +265,11 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
             &larr; Back to sign in
           </button>
         )}
+        {view === "verifyAccount" && (
+          <button type="button" disabled={busy} className={`${LINK_STYLE} mb-6`} onClick={() => navigate(verificationReturn)}>
+            &larr; Back to {verificationReturn === "login" ? "sign in" : "create account"}
+          </button>
+        )}
         {recovery && (
           <ol aria-label="Password reset progress" className="mb-6 flex items-center justify-between gap-3 text-xs">
             {["Email", "Code", "Password"].map((label, index) => (
@@ -281,6 +287,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
         <p className="mt-2 mb-6 text-sm leading-relaxed text-slate-400">
           {view === "login" ? "Sign in to save and manage your watershed reports."
             : view === "register" ? "Create an account to keep your analysis history."
+              : view === "verifyAccount" ? "Enter your email to request a verification link."
               : view === "verificationSent" ? `Confirm the link sent to ${email}, then sign in.`
               : view === "email" ? "Enter your email to request a verification code."
                 : view === "otp" ? `If your account is eligible, check ${email} for a six-digit code.`
@@ -307,7 +314,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
             <fieldset disabled={disabled} className="space-y-5">
               {view === "register" && <AuthField label="Username" name="username" autoComplete="username"
                 required minLength={3} maxLength={50} value={username} onChange={event => setUsername(event.target.value)} />}
-              {(view === "login" || view === "register" || view === "email") && (
+              {(view === "login" || view === "register" || view === "verifyAccount" || view === "email") && (
                 <AuthField label="Email" name="email" type="email" autoComplete="email" required maxLength={254}
                   placeholder="Enter your email" value={email}
                   onChange={event => { setEmail(event.target.value); setRemainingAttempts(null); }} />
@@ -315,13 +322,13 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
               {(view === "login" || view === "register" || view === "reset") && (
                 <AuthField label={view === "reset" ? "New password" : "Password"} name="password" type="password"
                   autoComplete={view === "login" ? "current-password" : "new-password"} required
-                  minLength={view === "login" ? undefined : 8} maxLength={256}
+                  minLength={view === "login" ? undefined : 8} maxLength={100}
                   value={password} onChange={event => setPassword(event.target.value)} />
               )}
               {(view === "register" || view === "reset") && (
                 <>
                   <AuthField label="Confirm password" name="confirmPassword" type="password" autoComplete="new-password"
-                    required maxLength={256} value={confirmation} onChange={event => setConfirmation(event.target.value)} />
+                    required maxLength={100} value={confirmation} onChange={event => setConfirmation(event.target.value)} />
                   <p className="text-xs leading-relaxed text-slate-400">{PASSWORD_HELP}</p>
                 </>
               )}
@@ -346,9 +353,12 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
                 <button type="button" disabled={busy} className={LINK_STYLE} onClick={() => navigate("email")}>Forgot password?</button>
               </div>
             )}
-            {(errorCode === "EMAIL_UNVERIFIED" || (view === "register" && !!error)) && (
-              <button type="button" disabled={disabled} className={LINK_STYLE} onClick={() => void resendVerification()}>
-                Resend verification email
+            {(view === "login" || view === "register") && (
+              <button type="button" disabled={disabled} className={LINK_STYLE} onClick={() => {
+                setVerificationReturn(view);
+                navigate("verifyAccount");
+              }}>
+                Verify account
               </button>
             )}
             {view === "reset" && (
@@ -362,6 +372,7 @@ export default function AuthModal({ initialView, onClose, onAuthenticated }: Pro
             )}
             <button type="submit" disabled={disabled || (view === "reset" && grantExpired)} className={PRIMARY_STYLE}>
               {busy ? "Please wait..." : view === "login" ? "Sign in" : view === "register" ? "Create account"
+                : view === "verifyAccount" ? "Send verification email"
                 : view === "email" ? "Send code" : view === "otp" ? "Verify code" : "Reset password"}
             </button>
             {view === "otp" && (

@@ -118,6 +118,8 @@ export default function BoundaryControls({
   const [downloadFormat, setDownloadFormat] =
     useState<DownloadFormat>("geojson");
   const [downloadError, setDownloadError] = useState("");
+  const nameLength = name.trim().length;
+  const invalidName = nameLength > 0 && (nameLength < 4 || nameLength > 48);
 
   function downloadFile(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob);
@@ -364,7 +366,7 @@ export default function BoundaryControls({
           </Button>
         </div>
 
-        <p className="mt-2 text-[12px] font-bold leading-[1.5] text-[#71858b]">
+        <p className="mt-2 text-[12px] text-center font-bold leading-[1.5] text-[#71858b]">
           {selections.length} of 3 polygons selected
         </p>
 
@@ -472,21 +474,23 @@ export default function BoundaryControls({
           id={nameInputId}
           type="text"
           value={name}
-          maxLength={200}
           disabled={busy}
           placeholder="e.g. Flood assessment"
           onChange={(event) => onNameChange(event.target.value)}
           className="w-full"
+          aria-invalid={invalidName}
+          aria-describedby={`${nameInputId}-hint`}
         />
 
-        <p className="mt-1 text-[11px] text-[#71858b]">
-          (provide a report name before analyzing the polygon)
+        <p id={`${nameInputId}-hint`} role={invalidName ? "alert" : undefined}
+          className={`mt-1 text-[11px] ${invalidName ? "text-[#a33432]" : "text-[#71858b]"}`}>
+          If provided, the name must be 4 to 48 characters.
         </p>
 
         {/* Analyze */}
         <Button
           className="mt-6 w-full text-center"
-          disabled={busy || selections.length === 0}
+          disabled={busy || selections.length === 0 || invalidName}
           onClick={onAnalyze}
         >
           {busy ? "Analyzing…" : "Analyze Polygon"}

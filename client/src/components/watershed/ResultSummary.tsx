@@ -84,10 +84,14 @@ export default function ResultSummary({
         className="mb-4 padding flex justify-self-end"
         variant="secondary"
         size="small"
+        disabled={busy}
         onClick={onPreview}
       >
         Preview / print
       </Button>}
+      {!preview && !user && (
+        <p className="mb-4 text-[.8rem] text-[#60777d]">Sign in to preview or print reports.</p>
+      )}
       {!preview && user && !reportId && (
         <Button
           variant="secondary"

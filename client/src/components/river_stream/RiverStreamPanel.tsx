@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { RiverBuffer } from "../../api/RiverStreamsApi";
+import type { CombinedRiverBuffer } from "../../api/RiverStreamsApi";
 import type { RiverFeature } from "../../utils/watershed/riverStreamLayer";
 import Button from "../common/Button";
 import InputField from "../common/InputField";
@@ -8,14 +8,15 @@ const MIN_BUFFER_METERS = 10;
 const MAX_BUFFER_METERS = 1000;
 
 type Props = {
-  stream: RiverFeature;
+  streams: RiverFeature[];
   distance: number;
-  buffer: RiverBuffer | null;
+  buffer: CombinedRiverBuffer | null;
   loading: boolean;
   error: string;
   onDistanceChange: (distance: number) => void;
   onUseBoundary: () => void;
   onRetry: () => void;
+  onRemoveStream: (id: number) => void;
   onClose: () => void;
 };
 
@@ -26,7 +27,7 @@ function formatDistance(meters: number) {
 }
 
 export default function RiverStreamPanel({
-  stream,
+  streams,
   distance,
   buffer,
   loading,
@@ -34,6 +35,7 @@ export default function RiverStreamPanel({
   onDistanceChange,
   onUseBoundary,
   onRetry,
+  onRemoveStream,
   onClose,
 }: Props) {
   const sliderId = useId();
@@ -48,27 +50,34 @@ export default function RiverStreamPanel({
   return (
     <section
       className="absolute bottom-10 right-3 z-[1000] flex w-[260px] max-w-[calc(100%-24px)] flex-col gap-[6px] rounded-[6px] bg-white px-3 py-[10px] text-[.8rem] shadow-[0_1px_5px_#0004] print:hidden"
-      aria-label="Selected river stream"
+      aria-label="Selected river streams"
     >
       <div className="flex items-start justify-between gap-2">
         <strong className="text-[.9rem] [overflow-wrap:anywhere]">
-          {stream.properties.name || "Unnamed stream"}
+          {streams.length === 1 ? "Selected river stream" : `${streams.length} selected river streams`}
         </strong>
         <button
           type="button"
           className="cursor-pointer bg-transparent px-[6px] py-0 text-[1.2rem] leading-none text-[#60777d]"
-          aria-label="Close selected stream"
+          aria-label="Clear selected streams"
           onClick={onClose}
         >
           ×
         </button>
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-[2px]">
-        <dt className="text-[#60777d]">Type</dt>
-        <dd>{stream.properties.waterway || "Unknown"}</dd>
-        {/* <dt className="text-[#60777d]">ID</dt>
-        <dd>{stream.id}</dd> */}
-      </dl>
+      <p className="text-[.72rem] text-[#60777d]">Click streams on the map to add or remove them.</p>
+      <ul className="max-h-28 overflow-y-auto">
+        {streams.map((stream) => (
+          <li key={stream.id} className="flex items-start justify-between gap-2">
+            <span className="[overflow-wrap:anywhere]">
+              {stream.properties.name || "Unnamed stream"} ({stream.properties.waterway || "Unknown"})
+            </span>
+            <button type="button" className="cursor-pointer text-[#60777d]"
+              aria-label={`Remove ${stream.properties.name || "unnamed stream"} ${stream.id}`}
+              onClick={() => onRemoveStream(Number(stream.id))}>×</button>
+          </li>
+        ))}
+      </ul>
       <label htmlFor={sliderId}>
         Buffer distance: <strong>{formatDistance(distance)}</strong>
       </label>

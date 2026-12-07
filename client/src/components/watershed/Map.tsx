@@ -143,16 +143,14 @@ const Map = forwardRef<MapHandle, Props>(function Map(
   const [stationDetails, setStationDetails] = useState<StationDetailsTarget[]>(
     [],
   );
-  const [selectedStream, setSelectedStream] = useState<RiverFeature | null>(
-    null,
-  );
+  const [selectedStreams, setSelectedStreams] = useState<RiverFeature[]>([]);
   const [bufferDistance, setBufferDistance] = useState<number | null>(null);
-  const selectStream = useCallback((stream: RiverFeature | null) => {
-    setSelectedStream(stream);
-    setBufferDistance(null);
+  const selectStream = useCallback((streams: RiverFeature[]) => {
+    setSelectedStreams(streams);
+    if (!streams.length) setBufferDistance(null);
   }, []);
   const riverBuffer = useRiverBuffer(
-    selectedStream ? Number(selectedStream.id) : null,
+    selectedStreams.map((stream) => Number(stream.id)),
     bufferDistance,
   );
 
@@ -550,10 +548,9 @@ const Map = forwardRef<MapHandle, Props>(function Map(
           }
         }
       />
-      {selectedStream && (
+      {selectedStreams.length > 0 && (
         <RiverStreamPanel
-          key={selectedStream.id}
-          stream={selectedStream}
+          streams={selectedStreams}
           distance={bufferDistance ?? 10}
           buffer={riverBuffer.buffer}
           loading={riverBuffer.loading}
@@ -561,6 +558,7 @@ const Map = forwardRef<MapHandle, Props>(function Map(
           onDistanceChange={setBufferDistance}
           onUseBoundary={applyBufferAsBoundary}
           onRetry={riverBuffer.retry}
+          onRemoveStream={(id) => riverLayerRef.current?.removeSelection(id)}
           onClose={() => riverLayerRef.current?.clearSelection()}
         />
       )}
