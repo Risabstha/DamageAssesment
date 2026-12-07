@@ -43,37 +43,81 @@ export class RiverStreamsService {
   }
 
   getBuffer(id: number, rawDistance: unknown) {
-    const distance = typeof rawDistance === 'string' && rawDistance.trim() ? Number(rawDistance) : NaN;
-    if (!Number.isFinite(distance) || distance < MIN_BUFFER_METERS || distance > MAX_BUFFER_METERS)
-      throw new BadRequestException(`Buffer distance must be between ${MIN_BUFFER_METERS} and ${MAX_BUFFER_METERS} meters.`);
+    const distance = this.parseDistance(rawDistance);                           //* validates the distance of buffer request
     if (!Number.isSafeInteger(id) || id < 0) throw new NotFoundException('River stream not found.');
     return this.withLayer(layer => {
       const feature = id < layer.features.count() ? layer.features.get(id) : null;
-      const geometry = feature?.getGeometry()?.clone();
-      if (!feature || !geometry || geometry.isEmpty()) throw new NotFoundException('River stream not found.');
-      geometry.srs = wgs84();
-      const center = geometry.getEnvelope();
-      // A local azimuthal equidistant projection keeps buffer distances in meters accurate around the stream.
-      const local = gdal.SpatialReference.fromProj4(
-        `+proj=aeqd +lat_0=${(center.minY + center.maxY) / 2} +lon_0=${(center.minX + center.maxX) / 2} +datum=WGS84 +units=m +no_defs`,
-      );
-      geometry.transformTo(local);
-      const buffer = geometry.buffer(distance, 16);
-      const area = buffer instanceof gdal.Polygon || buffer instanceof gdal.MultiPolygon ? buffer.getArea() : 0;
-      buffer.srs = local;
-      buffer.transformTo(wgs84());
+      const { buffer, area, stream } = this.bufferFeature(feature, distance);
       return {
         type: 'Feature',
         geometry: JSON.parse(buffer.toJSON()) as unknown,
         properties: {
           stream_id: id,
-          name: text(feature.fields.get('name')),
-          waterway: text(feature.fields.get('waterway')),
+          name: text(stream.fields.get('name')),
+          waterway: text(stream.fields.get('waterway')),
           distance_m: distance,
           area_km2: Math.round(area / 1e3) / 1e3,
         },
       };
     });
+  }
+
+  getBuffers(rawIds: unknown, rawDistance: unknown) {
+    if (!Array.isArray(rawIds) || rawIds.length === 0
+      || !rawIds.every(id => typeof id === 'number' && Number.isSafeInteger(id) && id >= 0)
+      || new Set(rawIds).size !== rawIds.length)
+      throw new BadRequestException('Provide a non-empty list of unique river stream IDs.');
+    const distance = this.parseDistance(rawDistance);
+    return this.withLayer(layer => {
+      let combined: gdal.Geometry | null = null;
+      for (const id of rawIds as number[]) {
+        const feature = id < layer.features.count() ? layer.features.get(id) : null;
+        const { buffer } = this.bufferFeature(feature, distance);
+        combined = combined ? combined.union(buffer) : buffer;
+      }
+      if (!combined || !(combined instanceof gdal.Polygon || combined instanceof gdal.MultiPolygon) || combined.isEmpty())
+        throw new Error('Combined river buffer must be a non-empty polygon.');
+      const projected = combined.clone();
+      projected.srs = wgs84();
+      projected.transformTo(this.localProjection(combined));
+      if (!(projected instanceof gdal.Polygon || projected instanceof gdal.MultiPolygon))
+        throw new Error('Combined river buffer must be a polygon.');
+      return {
+        type: 'Feature',
+        geometry: JSON.parse(combined.toJSON()) as unknown,
+        properties: { stream_ids: rawIds, distance_m: distance, area_km2: Math.round(projected.getArea() / 1e3) / 1e3 },
+      };
+    });
+  }
+
+  private parseDistance(rawDistance: unknown) {
+    const distance = typeof rawDistance === 'number' ? rawDistance
+      : typeof rawDistance === 'string' && rawDistance.trim() ? Number(rawDistance) : NaN;
+    if (!Number.isFinite(distance) || distance < MIN_BUFFER_METERS || distance > MAX_BUFFER_METERS)
+      throw new BadRequestException(`Buffer distance must be between ${MIN_BUFFER_METERS} and ${MAX_BUFFER_METERS} meters.`);
+    return distance;
+  }
+
+  private localProjection(geometry: gdal.Geometry) {
+    const center = geometry.getEnvelope();
+    return gdal.SpatialReference.fromProj4(
+      `+proj=aeqd +lat_0=${(center.minY + center.maxY) / 2} +lon_0=${(center.minX + center.maxX) / 2} +datum=WGS84 +units=m +no_defs`,
+    );
+  }
+
+  private bufferFeature(feature: gdal.Feature | null, distance: number) {
+    const geometry = feature?.getGeometry()?.clone();
+    if (!feature || !geometry || geometry.isEmpty()) throw new NotFoundException('River stream not found.');
+    geometry.srs = wgs84();
+    const local = this.localProjection(geometry);
+    geometry.transformTo(local);
+    const buffer = geometry.buffer(distance, 16);
+    if (!(buffer instanceof gdal.Polygon || buffer instanceof gdal.MultiPolygon))
+      throw new Error('River buffer must be a polygon.');
+    const area = buffer.getArea();
+    buffer.srs = local;
+    buffer.transformTo(wgs84());
+    return { buffer, area, stream: feature };
   }
 
   private withLayer<T>(operation: (layer: Layer) => T): T {

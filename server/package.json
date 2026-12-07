@@ -37,6 +37,7 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.0.0",
     "gdal-async": "^3.12.3",
+    "helmet": "^8.3.0",
     "nodemailer": "^7.0.0",
     "pg": "^8.23.1",
     "pngjs": "^7.0.0",

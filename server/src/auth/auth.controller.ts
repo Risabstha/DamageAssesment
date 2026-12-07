@@ -46,14 +46,56 @@ export class AuthController {
     };
   }
 
-  @Post('register')                                         //* status 201 after successful registration ( saves users record (unverified) )
-  register(@Body(RegistrationPipe) body: Registration) {    //* Pipes are used to validate and transform the incoming request body according to the specified rules for registration.
-    return this.auth.register(body);
-  } //*
+  /*
+  ? @Res({ passthrough: true }):- It lets you use native Express response features while retaining NestJS's automatic response handling.
+  ? @Res({ passthrough: true }):- allows NestJS to automatically send the response based on the return value, while still giving access to the response object for setting headers or cookies if needed.
+    (by default, NestJS automatically sends the response based on the return value)  
+        * getUser() { return { id:1, name: "John Doe" }}
+          * Success Response:
+            {
+              "id": 1,
+              "name": "John Doe"
+            }
+          * Error Response:
+            {
+              "message": "User not found",
+              "error": "Not Found",
+              "statusCode": 404
+            }
+        
+        * preferred response format for both success and error cases.
+            * Success Response:
+              {
+                "success": true
+                "message": "Operation successful"
+                "data": {
+                }
+              }
+            * Error Response:
+              {
+                "success": false,
+                "message": "Operation failed",
+                "statusCode": 400
+              }
+  */
 
-  @Post('verify-email')                                     //*  the verification token expires after 30 minutes
-  @HttpCode(200)                                            //* If unverified user needs to verify their email, they will need to register agian (if user misses verification then registering again will say email already exist)(todo: for unverified email system will not throw "user already exists")
+  //? If user is Register and verified, and try to register again : says "user already registered"
+  //? If user is not registered : create a new unverified user record and send verification email
+  //? If user is registered but not verified and tries to register again, request email verification instead.
+  @Post('register')                                   //* status 201 after successful registration ( saves users record (unverified) )
+  register(
+    @Body(RegistrationPipe) body: Registration,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    //* Pipes validate and transform registration input.
+    return this.withRetryAfter(() => this.auth.register(body), res);
+    // return res.status(201).json(result);       //* if we didn't use @Res({ passthrough: true }) we need to send response like this
+  }
+
+  @Post('verify-email')                                               //*  the verification token expires after 30 minutes
+  @HttpCode(200)                                                      //* If verification was missed, an unverified user can request a new email.
   verifyEmail(@Body(VerificationTokenPipe) body: VerificationInput) {
+    //* This route is not using @Res() at all. and for handeling responses, NestJS will automatically use standart response handling and send the response based on the return value.
     return this.emailVerification.verify(body);
   }
 
@@ -104,6 +146,15 @@ export class AuthController {
   ) {
     return this.withRetryAfter(() => this.passwordReset.verify(body), res);
   }
+
+  /*
+   ? when a wrapped action throws a 429 containing retryAfterSeconds, it sets the Retry-After header and rethrows the error.
+      * On the client:
+          Api.ts reads retryAfterSeconds from the response body, falling back to the header.
+          AuthModal.tsx starts a countdown, displays it, and temporarily disables submission.
+      The server still enforces the limit independently of the client countdown.
+   */
+
   private async withRetryAfter<T>(
     action: () => Promise<T>,
     res: Response,
@@ -118,7 +169,7 @@ export class AuthController {
           'retryAfterSeconds' in response &&
           typeof response.retryAfterSeconds === 'number'
         ) {
-          res.setHeader('Retry-After', response.retryAfterSeconds);
+          res.setHeader('Retry-After', response.retryAfterSeconds);     //* Only display timer so user cannot abuse verification mail requests
         }
       }
       throw error;

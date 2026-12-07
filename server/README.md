@@ -36,6 +36,8 @@ pnpm dev
 
 Open the address printed by Vite. The server defaults to port 3000. The GDAL dependency downloads a platform-specific native binary during installation; the pnpm workspace permits its installation script.
 
+Set `ALLOWED_ORIGINS` in `server\.env` to a comma-separated list of exact browser origins, for example `http://localhost:5173,https://example.com`. Only those origins receive CORS permission, including for credentialed requests. Missing or empty configuration disables cross-origin access; malformed entries prevent startup. Set `COOKIE_SAME_SITE` to `strict`, `lax`, or `none` in `server\.env` (default: `strict`); invalid values prevent startup. `none` requires a secure cookie, which the server enables when `NODE_ENV=production`. CORS alone does not permit cross-site cookies with `strict` or `lax`; use a same-site deployment or the Vite proxy.
+
 When started from the server directory, the default data directory is `D:\1 ML project\upload\DamageAssesment\data`. Both analysis and river streams use `WATERSHED_DATA_DIR` first, then `DATA_PATH`, then this default. Docker sets `WATERSHED_DATA_DIR=/data/watershed` so a Windows `DATA_PATH` in `.env` does not override the container mount. The directory must contain:
 
 - `Population\nepal_polygon.shp` and its shapefile companions;
@@ -83,7 +85,7 @@ The server reads the five DHM station pages (5047, 5080, 260, 262 and 85) on sta
 
 The map displays the stations by default; hover a marker or click it for details. Use the map layers legend to hide them. If a refresh fails, the last successful station values are retained, the server logs the failure, and the map shows a warning. The map polls the server for updates; browsers do not scrape DHM. Internet access is required for collection. The CSV is ignored by Git and can be backed up if needed.
 
-River streams are not loaded on initial map display. Enable **River Stream** in the map layers legend, or zoom the map to level 5 or higher to enable it automatically. If enabled below level 5, zoom in to load streams. Turning the layer off disables automatic activation until it is manually enabled again. The server queries the FlatGeobuf spatial index for the visible WGS84 bounding box; recently loaded extents are cached in the browser. At low zoom levels a large extent can return many complete geometries and take time to load. Click a stream to highlight it and open the stream panel with its name, waterway type and ID; clicks within a few pixels of a thin stream are accepted. The panel slider creates a buffer from 50 m to 5 km around the selected stream. The server calculates it in meters with a local equidistant projection (`GET /api/watershed/river-streams/:id/buffer?distance=500`). Choose **Use as boundary** to make the buffer the analysis boundary. Printed reports show the analysis boundary and land-cover overlay; river streams and buffer previews are hidden.
+River streams are not loaded on initial map display. Enable **River Stream** in the map layers legend at zoom level 5 or higher. The server queries the FlatGeobuf spatial index for the visible WGS84 bounding box; recently loaded extents are cached in the browser. At low zoom levels a large extent can return many complete geometries and take time to load. Click streams to select or deselect them. The panel creates a buffer from 10 m to 1 km around all selected streams. The server buffers each stream in meters using a local equidistant projection and unions the results (`POST /api/watershed/river-streams/buffer` with `{"stream_ids":[1,2],"distance":500}`). The single-stream endpoint remains available (`GET /api/watershed/river-streams/:id/buffer?distance=500`). Choose **Use as boundary** to make the combined buffer the analysis boundary. Printed reports show the analysis boundary and land-cover overlay; river streams and buffer previews are hidden.
 
 ## Analysis map layers
 
@@ -101,7 +103,7 @@ Each account has a database-generated, unique UUID `public_id`. The migration as
 
 Reports also have a database-generated unique UUID `public_id`; the migration assigns one to each existing report without changing its numeric ID or owner. Analysis returns `report_public_id` alongside `report_id` (both null for anonymous analyses), and history and detail return each report's `public_id`. Numeric IDs and existing report routes remain supported.
 
-New accounts always receive the `user` role, regardless of submitted `role` or `role_id`; only trusted server-side administration should assign `admin` or `superadmin`. Roles do not override report ownership. Anonymous users can analyze and print; sign in and choose **Save report** to rerun and save an anonymous analysis. Signed-in analyses are saved automatically. Reports can be opened, renamed, deleted and printed.
+New accounts always receive the `user` role, regardless of submitted `role` or `role_id`; only trusted server-side administration should assign `admin` or `superadmin`. Roles do not override report ownership. Anonymous users can analyze, but must sign in to preview or print reports; choose **Save report** to rerun and save an anonymous analysis. Signed-in analyses are saved automatically. Reports can be opened, renamed, deleted and printed.
 
 Private report routes use `AuthGuard` to validate the `damage_assessment_session` cookie through `AuthService` and attach the authenticated user to the request. Missing, invalid, expired or logged-out sessions receive HTTP 401. Analysis and map data routes remain public. Existing users must sign in again after the cookie rename; stored accounts and reports are unaffected.
 
@@ -127,11 +129,11 @@ TypeORM applies the email-verification migration automatically at startup (`migr
 
 | Endpoint | JSON body | Behavior |
 | --- | --- | --- |
-| `POST /api/auth/register` | `{ username, email, password, confirmPassword }` | Creates an unverified account and emails a link; returns HTTP 201 without a session. |
+| `POST /api/auth/register` | `{ username, email, password, confirmPassword }` | Creates an unverified account and emails a link; returns HTTP 201 without a session. Existing emails return HTTP 409; an unverified account receives `EMAIL_UNVERIFIED` and can request a new link. |
 | `POST /api/auth/verify-email` | `{ token }` | Confirms a valid link (HTTP 200); expired and invalid/used links return HTTP 400 with `VERIFICATION_EXPIRED` or `VERIFICATION_INVALID`. |
 | `POST /api/auth/resend-verification` | `{ email }` | Returns the same HTTP 200 response for eligible, unknown and verified addresses; only eligible accounts receive a new link. |
 
-If registration email delivery fails, HTTP 503 explains that the account was created and a new link can be requested. Resend delivery failures are logged without the link and return the same generic response; retry later. Redis failures return HTTP 503. Existing duplicate registration behavior returns HTTP 409.
+Registration and resend share a 60-second cooldown and per-email rate limit, including after the initial email. Requests during cooldown return HTTP 429 with `Retry-After`; the existing IP limits also apply. If registration email delivery fails, HTTP 503 asks the user to request a new link later. Resend delivery failures are logged without the link and return the same generic response; retry later. Redis failures return HTTP 503.
 
 To test end to end, start PostgreSQL, Redis, the server and client with working mail configuration. Register with an accessible email address and confirm that no session is created and login requests verification. Open the received link: loading it must not verify the account. Click **Confirm email**, then sign in. Reusing the link must fail. Request a new link for another unverified account and confirm that the old link no longer works; links expire after 30 minutes. For development, run the focused integration suite with `pnpm exec vitest run --config vitest.config.e2e.ts test/email-verification.e2e-spec.ts` from the server directory; it uses an isolated PostgreSQL schema and a fake mail transport.
 
@@ -169,7 +171,7 @@ Invalid input returns HTTP 400 before consuming a token. Once an authorized rese
 | `userForgetPasswordRateLimiter` | 15 requests/IP in one shared 30-minute bucket across `forgetPassword`, `resendOTP`, `verifyOTP` and `resetPassword`. |
 | `userVerifyEmailRateLimiter` | 15 verification requests/IP per 30 minutes. |
 | `userResendVerificationRateLimiter` | 15 resend requests/IP per 30 minutes. |
-| `verificationResendRateLimiter` | Five resend requests per normalized email; the sixth locks requests for 30 minutes. Unknown and verified addresses count identically. |
+| `verificationResendRateLimiter` | Registration and resend requests share a 60-second cooldown and a per-normalized-email limit; the sixth attempt locks requests for 30 minutes. Resend requests for unknown and verified addresses count identically. |
 | `accountRateLimiter` | Five incorrect logins for a normalized email lock login for 10 minutes. Unknown emails follow the same counting behavior. Before locking, the failure counter expires after 10 minutes of inactivity; successful login clears it. |
 
 IP limits reject request 16; account login locks on failure five. Active account locks cannot be cleared by a concurrent successful-login request or extended by further blocked attempts. Redis increments and lock decisions are atomic and shared across application instances. HTTP 429 includes `Retry-After` in seconds; IP limiters also send standard `RateLimit`/`RateLimit-Policy` headers, not legacy `X-RateLimit-*` headers. Redis failures return HTTP 503 instead of disabling protection.

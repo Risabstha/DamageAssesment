@@ -12,6 +12,10 @@ type VerificationResult = 'success' | 'invalid' | 'expired';
 export class EmailVerificationRepository {
   constructor(private readonly dataSource: DataSource) {}
 
+  findUser(email: string): Promise<UserEntity | null> {
+    return this.dataSource.getRepository(UserEntity).findOneBy({ email });
+  }
+
   //? Register a new user along with an email verification token (unverified)
   async createUser(userData: NewUser, token: NewToken): Promise<UserEntity> {
     return this.dataSource.transaction(async manager => {

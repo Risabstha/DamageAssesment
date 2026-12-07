@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -8,7 +7,6 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { OnApplicationBootstrap } from '@nestjs/common';
-import { QueryFailedError } from 'typeorm';
 import type { Request, Response } from 'express';
 import { AuthRepository } from './auth.repository.js';
 import { AUTH_CONFIG } from '../config/auth.config.js';
@@ -61,10 +59,10 @@ export class AuthService implements OnApplicationBootstrap {
       typeof body.password !== 'string' ||
       !/^[a-zA-Z0-9_.-]{3,64}$/.test(body.username) ||
       body.password.length < 8 ||
-      body.password.length > 256
+      body.password.length > 100
     ) {
       throw new BadRequestException(
-        'Username must be 3-64 letters, numbers, dots, underscores or hyphens; password must be 8-256 characters.',
+        'Username must be 3-64 letters, numbers, dots, underscores or hyphens; password must be 8-100 characters.',
       );
     }
     return { username: body.username, password: body.password };
@@ -74,23 +72,7 @@ export class AuthService implements OnApplicationBootstrap {
 
   //? Register a new user (unverified) (Phase 1)
   async register({ username, email, password }: Registration) {
-    try {
-      return await this.emailVerification.register({ username, email, ...await this.passwords.createHash(password) });
-    } catch (error: unknown) {
-      if (
-        error instanceof QueryFailedError &&
-        error.driverError &&
-        typeof error.driverError === 'object' &&
-        'code' in error.driverError &&
-        error.driverError.code === '23505' &&
-        'constraint' in error.driverError
-      ) {
-        if (error.driverError.constraint === 'users_email_key') {
-          throw new ConflictException('Email is already in use.');            //* It throws a 409 Conflict if the email is taken.
-        }
-      }
-      throw error;
-    }
+    return this.emailVerification.register({ username, email, ...await this.passwords.createHash(password) });
   }
 
   async login({ email, password }: Credentials, res: Response) {

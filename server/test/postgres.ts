@@ -20,6 +20,7 @@ export const testRateLimits = {
   },
   verificationResendRateLimiter: {
     record: async () => ({ locked: false, retryAfterSeconds: 0 }),
+    reserveCooldown: async () => ({ locked: false, retryAfterSeconds: 0 }),
   },
 } satisfies Pick<RateLimitService, 'key' | 'incrementIp' | 'decrementIp' | 'resetIp' | 'accountRateLimiter' | 'verificationResendRateLimiter'>;
 

@@ -82,8 +82,8 @@ export class LoginPipe implements PipeTransform<unknown, Credentials> {
       !body.password.trim()
     )
       throw new BadRequestException('Password cannot be empty.');
-    if (body.password.length > 256)
-      throw new BadRequestException('Password must be at most 256 characters.');
+    if (body.password.length > 100)
+      throw new BadRequestException('Password must be at most 100 characters.');
     return { email: normalizeEmail(body.email), password: body.password };
   }
 }

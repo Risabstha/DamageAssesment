@@ -123,15 +123,36 @@ describe('user rate limits', () => {
   it('limits resend requests per normalized email without revealing account existence', async () => {
     const email = 'resend-rate-unknown@example.com';
     const bucket = key('verification-resend-email', email);
-    const responses = await Promise.all(Array.from({ length: 5 }, () =>
-      request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email: ` ${email.toUpperCase()} ` })));
-    expect(responses.map(response => response.status)).toEqual([200, 200, 200, 200, 200]);
+    const cooldown = key('verification-resend-cooldown', email);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await request(app.getHttpServer()).post('/api/auth/resend-verification')
+        .send({ email: ` ${email.toUpperCase()} ` }).expect(200);
+      await store.client.del(cooldown);
+    }
     const blocked = await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }).expect(429);
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
     expect(await store.client.pTTL(bucket)).toBeGreaterThan(0);
     await store.client.pExpire(bucket, 1);
     await setTimeout(20);
     await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }).expect(200);
+  });
+
+  it('shares an atomic verification cooldown between registration and resend', async () => {
+    const email = 'registration-cooldown@example.com';
+    const cooldown = key('verification-resend-cooldown', email);
+    key('verification-resend-email', email);
+    const body = { username: 'cooldownuser', email, password: 'Password123', confirmPassword: 'Password123' };
+    await request(app.getHttpServer()).post('/api/auth/register').send(body).expect(201);
+    const blocked = await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }).expect(429);
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    await store.client.del(cooldown);
+    const responses = await Promise.all([
+      request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }),
+      request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }),
+    ]);
+    expect(responses.map(response => response.status).sort((a, b) => a - b)).toEqual([200, 429]);
+    expect(Number(responses.find(response => response.status === 429)?.headers['retry-after'])).toBeGreaterThan(0);
+    await request(app.getHttpServer()).post('/api/auth/register').send(body).expect(409);
   });
 
   it('skips successful logins but blocks failed IP attempt 16 across different accounts', async () => {

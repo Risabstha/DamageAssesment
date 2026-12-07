@@ -14,7 +14,15 @@ export type AuthUser = Pick<
 
 @Injectable()
 export class SessionService {
-  constructor(private readonly authRepository: AuthRepository) {}
+  private readonly sameSite: 'strict' | 'lax' | 'none';
+
+  constructor(private readonly authRepository: AuthRepository) {
+    const sameSite = process.env.COOKIE_SAME_SITE ?? 'strict';
+    if (sameSite !== 'strict' && sameSite !== 'lax' && sameSite !== 'none') {
+      throw new Error('COOKIE_SAME_SITE must be strict, lax, or none.');
+    }
+    this.sameSite = sameSite;
+  }
 
   //? Creates a new session for an existing user and sets the session cookie. 
   async createSession(userId: number, res: Response, expectedPasswordHash: string): Promise<void> {
@@ -86,15 +94,15 @@ export class SessionService {
 
   private generateSession() {
     const token = randomBytes(32).toString('hex');
-    const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expires = new Date(Date.now() + (Number(process.env.SESSION_EXP_DAYS) || 7) * 24 * 60 * 60 * 1000);
     return { token, expires };
   }
 
   private setCookie(res: Response, session: { token: string; expires: Date }) {
     res.cookie('damage_assessment_session', session.token, {
       httpOnly: true,
-      sameSite: 'strict',
-      secure: process.env.NODE_ENV === 'production',
+      sameSite: this.sameSite,
+      secure: process.env.NODE_ENV === 'production',    //* cookies_secure: true in production, false otherwise
       path: '/',
       expires: session.expires,
     });

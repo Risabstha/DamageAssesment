@@ -14,6 +14,7 @@ import { RedisStore } from '../src/config/redis.store.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
 import { AuthService } from '../src/auth/auth.service.js';
 import { EmailVerificationService } from '../src/auth/email-verification.service.js';
+import { EmailVerificationRepository } from '../src/auth/email-verification.repository.js';
 import { PasswordResetService } from '../src/auth/password-reset.service.js';
 import { UserEntity } from '../src/database/entities/user.entity.js';
 import { SessionEntity } from '../src/database/entities/session.entity.js';
@@ -105,8 +106,10 @@ describe('email verification', () => {
     expect(stored.expires_at.getTime() - stored.created_at.getTime()).toBeGreaterThan(1_790_000);
     expect(stored.expires_at.getTime() - stored.created_at.getTime()).toBeLessThanOrEqual(1_800_000);
     await agent.post('/api/auth/login').send({ email, password: 'incorrect' }).expect(401);
+    const sent = messages.length;
     await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(403)
       .expect(({ body }) => expect(body.code).toBe('EMAIL_UNVERIFIED'));
+    expect(messages).toHaveLength(sent);
     await agent.post('/api/auth/verify-email').send({ token }).expect(200);
     expect((await database.getRepository(UserEntity).findOneByOrFail({ id: user.id })).email_verified).toBe(true);
     expect((await database.getRepository(EmailVerificationTokenEntity).findOneByOrFail({ id: stored.id })).used_at).not.toBeNull();
@@ -143,6 +146,7 @@ describe('email verification', () => {
     await request(app.getHttpServer()).post('/api/auth/register').send(credentials(email)).expect(201);
     const old = tokenFor(email);
     const response = await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email: email.toUpperCase() }).expect(200);
+    expect(response.body.message).toBe('If this email belongs to an unverified account, a verification email may have been sent. Check your inbox or try again later.');
     const current = tokenFor(email);
     expect(current).not.toBe(old);
     await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token: old }).expect(400);
@@ -155,6 +159,62 @@ describe('email verification', () => {
     expect(messages).toHaveLength(count);
     const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
     expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: user.id })).toBe(2);
+  });
+
+  it('rejects re-registration of an unverified email without changing the user or token', async () => {
+    const email = 'verify-reregister@example.com';
+    const agent = request.agent(app.getHttpServer());
+    await agent.post('/api/auth/register').send(credentials(email)).expect(201);
+    const original = tokenFor(email);
+    const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
+    const oldHash = createHash('sha256').update(original).digest('hex');
+    const originalRecord = await database.getRepository(EmailVerificationTokenEntity).findOneByOrFail({ token_hash: oldHash });
+    const sent = messages.length;
+    const duplicate = await agent.post('/api/auth/register').send({
+      username: 'differentuser', email: ` ${email.toUpperCase()} `,
+      password: 'Different123', confirmPassword: 'Different123',
+    }).expect(409);
+    expect(duplicate.body.code).toBe('EMAIL_UNVERIFIED');
+    expect(messages).toHaveLength(sent);
+    expect(await database.getRepository(UserEntity).countBy({ email })).toBe(1);
+    const unchanged = await database.getRepository(UserEntity).findOneByOrFail({ email });
+    expect(unchanged).toMatchObject({ id: user.id, username: user.username, password_hash: user.password_hash, salt: user.salt });
+    const oldRecord = await database.getRepository(EmailVerificationTokenEntity).findOneByOrFail({ token_hash: oldHash });
+    expect(oldRecord.used_at).toBeNull();
+    expect(oldRecord.expires_at).toEqual(originalRecord.expires_at);
+    expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: user.id })).toBe(1);
+    await agent.post('/api/auth/verify-email').send({ token: original }).expect(200);
+    await agent.post('/api/auth/login').send({ email, password: 'Different123' }).expect(401);
+    await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
+    await agent.post('/api/auth/register').send(credentials(email)).expect(409);
+    expect(messages).toHaveLength(sent);
+  });
+
+  it('rejects a competing registration and leaves one usable verification token', async () => {
+    const email = 'verify-registration-race@example.com';
+    const lookup = vi.spyOn(app.get(EmailVerificationRepository), 'findUser')
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    let responses;
+    try {
+      responses = await Promise.all([
+        request(app.getHttpServer()).post('/api/auth/register').send(credentials(email)),
+        request(app.getHttpServer()).post('/api/auth/register').send(credentials(email)),
+      ]);
+    } finally { lookup.mockRestore(); }
+    expect(responses.map(response => response.status).sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(responses.find(response => response.status === 409)?.body.code).toBe('EMAIL_UNVERIFIED');
+    const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
+    expect(await database.getRepository(UserEntity).countBy({ email })).toBe(1);
+    const tokens = await database.getRepository(EmailVerificationTokenEntity).findBy({ user_id: user.id });
+    expect(tokens).toHaveLength(1);
+    expect(tokens.filter(token => token.used_at === null)).toHaveLength(1);
+    const active = tokens.find(token => token.used_at === null);
+    const sentTokens = messages.filter(message => message.to === email)
+      .map(message => message.text.match(/\/verify-email\?token=([0-9a-f]{64})/)?.[1]);
+    expect(sentTokens).toHaveLength(1);
+    const usable = sentTokens.find(token => token && createHash('sha256').update(token).digest('hex') === active?.token_hash);
+    expect(usable).toBeDefined();
+    await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token: usable }).expect(200);
   });
 
   it('serializes a resend racing with verification', async () => {
@@ -181,7 +241,7 @@ describe('email verification', () => {
     const email = 'verify-mail-failure@example.com';
     failMail = true;
     const failed = await request(app.getHttpServer()).post('/api/auth/register').send(credentials(email)).expect(503);
-    expect(failed.body.message).toContain('Account created');
+    expect(failed.body.message).toContain('Verification email could not be sent');
     const known = await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }).expect(200);
     const unknown = await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email: 'missing-mail@example.com' }).expect(200);
     expect(known.body).toEqual(unknown.body);

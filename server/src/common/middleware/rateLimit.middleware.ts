@@ -101,6 +101,13 @@ const incrementIpScript = `
   return {count, redis.call('PTTL', KEYS[1])}
 `;
 
+const verificationCooldownScript = `
+  if redis.call('SET', KEYS[1], '1', 'PX', ARGV[1], 'NX') then
+    return {0, 0}
+  end
+  return {1, redis.call('PTTL', KEYS[1])}
+`;
+
 const decrementIpScript = `
   local count = tonumber(redis.call('GET', KEYS[1]) or '0')
   if count > 0 then redis.call('DECR', KEYS[1]) end
@@ -224,6 +231,13 @@ export class RateLimitService {
         6, //* max allowed verification email resend attempts within the duration
         'remainingAttempts',
       ),
+    // enforces a 60-second wait between verification email requests for the same email address:
+    reserveCooldown: async (email: string): Promise<LockStatus> =>
+      this.lockStatus(await this.evaluate(
+        verificationCooldownScript,
+        this.key('verification-resend-cooldown', normalizeEmail(email)),
+        ['60000'],
+      )),
   };
 
   //? Generates a Redis key for rate-limiting based on category and identifier

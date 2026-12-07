@@ -401,8 +401,8 @@ describe('watershed reports', () => {
     ['short username', { username: 'ab' }, 'Username must be between 3 and 50'],
     ['long username', { username: 'a'.repeat(51) }, 'Username must be between 3 and 50'],
     ['tab in username', { username: 'Test\tUser' }, 'Username can only contain'],
-    ['short password', { password: 'Abcd123', confirmPassword: 'Abcd123' }, 'Password must be between 8 and 256'],
-    ['long password', { password: `A1${'a'.repeat(255)}`, confirmPassword: `A1${'a'.repeat(255)}` }, 'Password must be between 8 and 256'],
+    ['short password', { password: 'Abcd123', confirmPassword: 'Abcd123' }, 'Password must be between 8 and 100'],
+    ['long password', { password: `A1${'a'.repeat(255)}`, confirmPassword: `A1${'a'.repeat(255)}` }, 'Password must be between 8 and 100'],
     ['whitespace in password', { password: 'Password 123', confirmPassword: 'Password 123' }, 'cannot contain whitespace'],
     ['whitespace in confirmation', { confirmPassword: 'Password123 ' }, 'cannot contain whitespace'],
     ['mismatched confirmation', { confirmPassword: 'Password124' }, 'Passwords do not match'],
@@ -542,7 +542,7 @@ describe('watershed reports', () => {
       password: 'Password123', confirmPassword: 'Password123',
     }).expect(409);
     expect(response.headers['set-cookie']).toBeUndefined();
-    expect(sessionTokens).toEqual(['6'.repeat(64)]);
+    expect(sessionTokens).toEqual(['5'.repeat(64), '6'.repeat(64)]);
   });
 
   it('rejects an expired session on a guarded route', async () => {
