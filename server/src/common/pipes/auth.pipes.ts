@@ -3,6 +3,7 @@ import type { PipeTransform } from '@nestjs/common';
 import {
   normalizeEmail,
   validatePassword,
+  validateUsername,
 } from '../../auth/auth.validation.js';
 
 export interface Credentials {
@@ -15,7 +16,7 @@ export interface Registration extends Credentials {
 export interface EmailInput {
   email: string;
 }
-export interface OtpInput extends EmailInput {
+export interface OtpInput extends EmailInput {      //* returns top and email for OTP verification (extends EmailInput)
   otp: string; 
 }
 export interface ResetInput extends EmailInput {
@@ -49,15 +50,7 @@ export class RegistrationPipe implements PipeTransform<unknown, Registration> {
         'All fields are required (username, email, password, confirmPassword).',
       );
     }
-    const username = body.username.trim();
-    if (username.length < 3 || username.length > 50)
-      throw new BadRequestException(
-        'Username must be between 3 and 50 characters.',
-      );
-    if (!/^[a-zA-Z0-9_ ]+$/.test(username))
-      throw new BadRequestException(
-        'Username can only contain letters, numbers, underscores and spaces.',
-      );
+    const username = validateUsername(body.username);
     return {
       username,
       email: normalizeEmail(body.email),                                                  //* Normalizes and validates the email address

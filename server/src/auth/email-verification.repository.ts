@@ -28,9 +28,16 @@ export class EmailVerificationRepository {
 
   async replaceToken(email: string, generate: () => { record: NewToken; link: string }): Promise<{ user: UserEntity; link: string } | null> {
     return this.dataSource.transaction(async manager => {
-      const user = await manager.getRepository(UserEntity).findOne({
-        where: { email }, lock: { mode: 'pessimistic_write' },
-      });
+      const user = await manager.getRepository(UserEntity).findOne({        //* Gets the repository associated with your UserEntity.
+        where: { email },                       //* Finds one user whose email matches the supplied email variable. If no matching user exists, it returns null.            
+        select: {                               //* the returned object contains only:
+          id: true,
+          email: true,  
+          username: true,
+          email_verified: true
+        },
+        lock: { mode: 'pessimistic_write' },    //* The lock ensures that the row is locked for writing, preventing concurrent modifications during the transaction.          
+      }); 
       if (!user || user.email_verified) return null;
       const token = generate();
       const tokens = manager.getRepository(EmailVerificationTokenEntity);
@@ -52,8 +59,8 @@ export class EmailVerificationRepository {
       if (!token || token.used_at) return 'invalid';
       const now = new Date();
       if (token.expires_at <= now) return 'expired';
-      await tokens.update(token.id, { used_at: now });
       await users.update(user.id, { email_verified: true });
+      await tokens.delete({ user_id: user.id });
       return 'success';
     });
   }

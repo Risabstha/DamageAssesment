@@ -77,7 +77,7 @@ export class SessionService {
     const user = await this.authRepository.findSessionUser(this.hashToken(token));
     if (!user) return null;
     return {
-      id: user.id,
+      id: user.id,                
       public_id: user.public_id,
       username: user.username,
       email: user.email,

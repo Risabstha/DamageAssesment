@@ -39,10 +39,11 @@ export class AuthController {
 
   @Get('me')
   async me(@Req() req: Request) {
-    const user = await this.auth.current(req);
+    const user = await this.auth.current(req);    //* req contains the HTTPonly cookie with the authentication token
     return {
-      public_id: user?.public_id ?? null,
-      username: user?.username ?? null,
+      id: user?.public_id ?? null,        //* send public_id as id
+      username: user?.username ?? null,   //* client uses username for display purposes
+      email: user?.email ?? null,
     };
   }
 
@@ -92,6 +93,7 @@ export class AuthController {
     // return res.status(201).json(result);       //* if we didn't use @Res({ passthrough: true }) we need to send response like this
   }
 
+  //? email verification_token are stored in db table for verifying user token is valid
   @Post('verify-email')                                               //*  the verification token expires after 30 minutes
   @HttpCode(200)                                                      //* If verification was missed, an unverified user can request a new email.
   verifyEmail(@Body(VerificationTokenPipe) body: VerificationInput) {
@@ -141,12 +143,23 @@ export class AuthController {
   @Post('verifyOTP')
   @HttpCode(200)
   async verifyOTP(
-    @Body(OtpPipe) body: OtpInput,
+    @Body(OtpPipe) body: OtpInput,              //* body -> receives pipes output   |||   OtpInput -> the output contains email and otp.
     @Res({ passthrough: true }) res: Response,
   ) {
     return this.withRetryAfter(() => this.passwordReset.verify(body), res);
   }
 
+  @Post('resetPassword')
+  @HttpCode(200)
+  async resetPassword(
+    @Body(ResetPasswordPipe) body: ResetInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.passwordReset.reset(body);
+    res.clearCookie('damage_assessment_session', { path: '/' });
+    return result;
+  }
+  
   /*
    ? when a wrapped action throws a 429 containing retryAfterSeconds, it sets the Retry-After header and rethrows the error.
       * On the client:
@@ -176,14 +189,5 @@ export class AuthController {
     }
   }
 
-  @Post('resetPassword')
-  @HttpCode(200)
-  async resetPassword(
-    @Body(ResetPasswordPipe) body: ResetInput,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const result = await this.passwordReset.reset(body);
-    res.clearCookie('damage_assessment_session', { path: '/' });
-    return result;
-  }
+
 }

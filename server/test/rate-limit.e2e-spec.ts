@@ -58,6 +58,52 @@ describe('user rate limits', () => {
     key('account-login', config.superadmin.email);
   });
 
+  it('enforces the profile update limit on authenticated requests', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const login = await agent.post('/api/auth/login').send({
+      email: config.superadmin.email, password: config.superadmin.password,
+    }).expect(201);
+    key('profile-update', login.body.public_id);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await agent.put('/api/user/update-profile').send({ username: `User ${attempt}` }).expect(200);
+    }
+    const response = await agent.put('/api/user/update-profile').send({ username: 'Blocked User' }).expect(429);
+    expect(response.body.retryAfterSeconds).toBeGreaterThan(0);
+    const user = await database.getRepository('UserEntity').findOneByOrFail({ public_id: login.body.public_id });
+    expect(user.username).toBe('User 9');
+  });
+
+  it('enforces incorrect and successful password change limits on authenticated requests', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const email = 'password-action-limits@example.com';
+    await request(app.getHttpServer()).post('/api/auth/register').send({
+      username: 'Password User', email, password: 'Password123', confirmPassword: 'Password123',
+    }).expect(201);
+    const users = database.getRepository('UserEntity');
+    const user = await users.findOneByOrFail({ email });
+    await users.update(user.id, { email_verified: true });
+    for (const category of ['password-failure', 'password-success']) key(category, user.public_id);
+    await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await agent.put('/api/user/update-password').send({
+        currentPassword: 'incorrect', newPassword: 'NextPass123', confirmPassword: 'NextPass123',
+      }).expect(attempt === 4 ? 429 : 401);
+    }
+    await store.client.del(key('password-failure', user.public_id));
+    let password = 'Password123';
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const next = `NewPassword${attempt}`;
+      await agent.put('/api/user/update-password').send({
+        currentPassword: password, newPassword: next, confirmPassword: next,
+      }).expect(200);
+      password = next;
+      await agent.post('/api/auth/login').send({ email, password }).expect(201);
+    }
+    await agent.put('/api/user/update-password').send({
+      currentPassword: password, newPassword: 'AnotherPass123', confirmPassword: 'AnotherPass123',
+    }).expect(429);
+  });
+
   afterEach(async () => {
     vi.restoreAllMocks();
     app.getHttpAdapter().getInstance().set('trust proxy', false);

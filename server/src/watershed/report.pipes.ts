@@ -1,8 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PipeTransform } from '@nestjs/common';
+import { PaginationParamsPipe } from '../common/pipes/pagination.pipes.js';
+import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
+import { DeleteIdsPipe } from '../common/pipes/delete-ids.pipe.js';
 
 export interface AnalysisInput { name: string; boundary: unknown }
-export interface HistoryInput { page: number; limit: number }
+export type HistoryInput = PaginationInput;
 export interface RenameInput { name: string }
 
 function reportName(value: string, optional: boolean): string {
@@ -24,19 +27,10 @@ export class AnalysisInputPipe implements PipeTransform<unknown, AnalysisInput> 
   }
 }
 
-export class HistoryParamsPipe implements PipeTransform<unknown, HistoryInput> {
-  transform(params: unknown): HistoryInput {
-    if (!params || typeof params !== 'object' ||
-        !('page' in params) || typeof params.page !== 'string' || !/^-?\d+$/.test(params.page) ||
-        !('limit' in params) || typeof params.limit !== 'string' || !/^-?\d+$/.test(params.limit))
-      throw new BadRequestException('Validation failed (numeric string is expected)');
-    const page = Number(params.page);
-    const limit = Number(params.limit);
-    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(limit) || limit < 1 ||
-        !Number.isSafeInteger((page - 1) * limit))
-      throw new BadRequestException('Page and limit must be positive safe integers with a valid offset.');
-    return { page, limit };
-  }
+export class HistoryParamsPipe extends PaginationParamsPipe {}
+
+export class DeleteReportsPipe extends DeleteIdsPipe {
+  constructor() { super('report'); }
 }
 
 export class RenameReportPipe implements PipeTransform<unknown, RenameInput> {

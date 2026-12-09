@@ -1,5 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 
+export function validateUsername(value: unknown): string {
+  if (typeof value !== 'string' || value.trim().length < 3 || value.trim().length > 50)
+    throw new BadRequestException('Username must be between 3 and 50 characters.');
+  const username = value.trim();
+  if (!/^[a-zA-Z0-9_ ]+$/.test(username))
+    throw new BadRequestException('Username can only contain letters, numbers, underscores and spaces.');
+  return username;
+}
+
 //? Normalizes and validates an email address, ensuring it is in a proper format and within length constraints.
 export function normalizeEmail(value: unknown): string {
   if (typeof value !== 'string') {

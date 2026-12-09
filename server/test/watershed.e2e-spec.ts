@@ -120,7 +120,7 @@ describe('watershed reports', () => {
       .send({
         email: testAuthConfig.superadmin.email,
         password: testAuthConfig.superadmin.password,
-      }).expect(201).expect({ public_id: before.public_id, username: before.username, remainingAttempts: 5 });
+      }).expect(201).expect({ public_id: before.public_id, username: before.username, email: before.email, remainingAttempts: 5 });
   });
 
   it('refuses to promote an existing regular account during superadmin provisioning', async () => {
@@ -211,13 +211,13 @@ describe('watershed reports', () => {
       const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
       expect(user.public_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       expect(user.public_id).not.toBe('00000000-0000-4000-8000-000000000000');
-      const identity = { public_id: user.public_id, username: user.username };
+      const identity = { public_id: user.public_id, username: user.username, email: user.email };
       expect(registration.body.success).toBe(true);
-      await agent.get('/api/auth/me').expect(200).expect({ public_id: null, username: null });
+      await agent.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
       await signIn(agent, email);
-      await agent.get('/api/auth/me').expect(200).expect(identity);
+      await agent.get('/api/auth/me').expect(200).expect({ id: user.public_id, username: user.username, email: user.email });
       await agent.post('/api/auth/logout').expect(201);
-      await agent.get('/api/auth/me').expect(200).expect({ public_id: null, username: null });
+      await agent.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
       await agent.post('/api/auth/login').send({ email, password: 'Password123' })
         .expect(201).expect({ ...identity, remainingAttempts: 5 });
       publicIds.push(user.public_id);
@@ -225,12 +225,21 @@ describe('watershed reports', () => {
     expect(publicIds[0]).not.toBe(publicIds[1]);
   });
 
-  it('keeps anonymous analyses unsaved and isolates saved reports between accounts', async () => {
-    const anonymous = await request(app.getHttpServer()).post('/api/watershed/analyze').send({ geometry }).expect(201);
+  it('stores anonymous analyses without an owner and isolates reports between accounts', async () => {
+    const anonymous = await request(app.getHttpServer()).post('/api/watershed/analyze')
+      .send({ geometry, name: 'Anonymous analysis' }).expect(201);
     expect(anonymous.body.report_id).toBeNull();
     expect(anonymous.body.report_public_id).toBeNull();
     expect(anonymous.body.layers).toEqual(layers);
+    const anonymousReport = await database.getRepository(ReportEntity).findOneByOrFail({ name: 'Anonymous analysis' });
+    expect(anonymousReport).toMatchObject({ user_id: null, geometry, results, area_km2: 1.25 });
+    expect(anonymousReport.results).not.toHaveProperty('layers');
+    await request(app.getHttpServer()).post('/api/watershed/analyze')
+      .set('Cookie', 'damage_assessment_session=invalid')
+      .send({ geometry, name: 'Invalid session analysis' }).expect(201);
+    expect((await database.getRepository(ReportEntity).findOneByOrFail({ name: 'Invalid session analysis' })).user_id).toBeNull();
     await request(app.getHttpServer()).get('/api/watershed/history/1/10').expect(401);
+    await request(app.getHttpServer()).get(`/api/watershed/report/${anonymousReport.id}`).expect(401);
 
     const alice = request.agent(app.getHttpServer());
     await alice.post('/api/auth/register').send({
@@ -238,22 +247,34 @@ describe('watershed reports', () => {
     }).expect(201);
     await signIn(alice, 'alice@example.com');
     const aliceUser = await database.getRepository(UserEntity).findOneByOrFail({ email: 'alice@example.com' });
-    await alice.get('/api/auth/me').expect(200).expect({ public_id: aliceUser.public_id, username: 'alice' });
+    await alice.get('/api/auth/me').expect(200).expect({ id: aliceUser.public_id, username: 'alice', email: aliceUser.email });
     const saved = await alice.post('/api/watershed/analyze').send({ geometry, name: 'My watershed' }).expect(201);
-    const id = saved.body.report_id as number;
-    expect(id).toBeGreaterThan(0);
-    const savedReport = await database.getRepository(ReportEntity).findOneByOrFail({ id });
+    const numericId = saved.body.report_id as number;
+    expect(numericId).toBeGreaterThan(0);
+    const savedReport = await database.getRepository(ReportEntity).findOneByOrFail({ id: numericId });
+    const id = savedReport.public_id;
     expect(saved.body.report_public_id).toBe(savedReport.public_id);
     expect(savedReport.public_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(saved.body.layers).toEqual(layers);
-    expect((await database.getRepository(ReportEntity).findOneByOrFail({ id })).results).toEqual(results);
+    expect(savedReport.results).toEqual(results);
     await alice.get(`/api/watershed/report/${id}/layers`).expect(200).expect(layers);
     const history = await alice.get('/api/watershed/history/1/10').expect(200);
     expect(history.body.reports).toHaveLength(1);
-    expect(history.body.reports[0].public_id).toBe(savedReport.public_id);
+    expect(history.body.reports[0].id).toBe(savedReport.public_id);
+    await alice.get(`/api/watershed/report/${anonymousReport.public_id}`).expect(404);
+    await alice.get(`/api/watershed/report/${anonymousReport.public_id}/layers`).expect(404);
+    await alice.post(`/api/watershed/report/${anonymousReport.public_id}/rename`).send({ name: 'Taken over' }).expect(404);
+    await alice.delete(`/api/watershed/report/${anonymousReport.public_id}`).expect(404);
+    await alice.get(`/api/watershed/report/${numericId}`).expect(400);
+    await alice.get('/api/watershed/report/not-a-uuid').expect(400);
+    await alice.get('/api/watershed/report/not-a-uuid/layers').expect(400);
+    await alice.delete('/api/watershed/report/not-a-uuid').expect(400);
+    await alice.post('/api/watershed/report/not-a-uuid/rename').send({ name: 'Renamed' }).expect(400);
+    await alice.get('/api/watershed/report/00000000-0000-4000-8000-000000000000').expect(404);
     await alice.post(`/api/watershed/report/${id}/rename`).send({ name: 'Renamed' }).expect(201);
     const detail = await alice.get(`/api/watershed/report/${id}`).expect(200);
     expect(detail.body.name).toBe('Renamed');
+    expect(detail.body.id).toBe(id);
     expect(detail.body.public_id).toBe(savedReport.public_id);
     expect(detail.body.geometry).toEqual(geometry);
     expect(detail.body.user_public_id).toBe(aliceUser.public_id);
@@ -267,11 +288,12 @@ describe('watershed reports', () => {
     await signIn(bob, 'bobby@example.com');
     await bob.get(`/api/watershed/report/${id}`).expect(404);
     await bob.get(`/api/watershed/report/${id}/layers`).expect(404);
+    await bob.post(`/api/watershed/report/${id}/rename`).send({ name: 'Taken over' }).expect(404);
     await bob.delete(`/api/watershed/report/${id}`).expect(404);
     await alice.delete(`/api/watershed/report/${id}`).expect(200);
     await alice.get(`/api/watershed/report/${id}`).expect(404);
     await alice.post('/api/auth/logout').expect(201);
-    await alice.get('/api/auth/me').expect(200).expect({ public_id: null, username: null });
+    await alice.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
     await alice.get('/api/watershed/history/1/10').expect(401);
     await alice.post('/api/auth/login').send({ email: 'alice@example.com', password: 'wrongpass' }).expect(401);
     await alice.post('/api/auth/login').send({ email: 'alice@example.com', password: 'Password123' }).expect(201);
@@ -300,15 +322,15 @@ describe('watershed reports', () => {
       const response = await agent.get(`/api/watershed/history/${page}/10`).expect(200);
       expect(response.body).toMatchObject({ page, limit: 10, total: 23, totalPages: 3 });
       const expected = ordered.slice((page - 1) * 10, page * 10).map(report => ({
-        id: report.id, public_id: report.public_id, name: report.name || `Report #${report.id}`, area_km2: report.area_km2,
+        id: report.public_id, name: report.name || `Report #${report.id}`, area_km2: report.area_km2,
         created_at: report.created_at.toISOString().slice(0, 19).replace('T', ' '),
       }));
       expect(response.body.reports).toEqual(expected);
     }
     const differentLimit = await agent.get('/api/watershed/history/2/7').expect(200);
     expect(differentLimit.body).toMatchObject({ page: 2, limit: 7, total: 23, totalPages: 4 });
-    expect(differentLimit.body.reports.map((report: { id: number }) => report.id))
-      .toEqual(ordered.slice(7, 14).map(report => report.id));
+    expect(differentLimit.body.reports.map((report: { id: string }) => report.id))
+      .toEqual(ordered.slice(7, 14).map(report => report.public_id));
     await reports.delete({ user_id: user.id });
     await agent.get('/api/watershed/history/1/10').expect(200).expect({
       reports: [], page: 1, limit: 10, total: 0, totalPages: 0,
@@ -330,7 +352,7 @@ describe('watershed reports', () => {
         '9007199254740992/10', '9007199254740991/2']) {
         await agent.get(`/api/watershed/history/${path}`).expect(400);
       }
-      await agent.post('/api/watershed/report/1/rename').send({ name: 123 }).expect(400);
+      await agent.post('/api/watershed/report/00000000-0000-4000-8000-000000000000/rename').send({ name: 123 }).expect(400);
       expect(history).not.toHaveBeenCalled();
       expect(rename).not.toHaveBeenCalled();
     } finally { history.mockRestore(); rename.mockRestore(); }
@@ -439,7 +461,7 @@ describe('watershed reports', () => {
       password: 'Password123', confirmPassword: 'Password123',
     }).expect(201);
     const user = await database.getRepository(UserEntity).findOneByOrFail({ email: 'normalized@example.com' });
-    const identity = { public_id: user.public_id, username: 'Test User_1' };
+    const identity = { public_id: user.public_id, username: 'Test User_1', email: user.email };
     expect(registration.body.success).toBe(true);
     await confirm(user.email);
     await request(server).post('/api/auth/login').send({
@@ -501,15 +523,15 @@ describe('watershed reports', () => {
 
     const loginToken = '3'.repeat(64);
     sessionTokens.push(originalToken, loginToken);
-    const identity = { public_id: user.public_id, username: user.username };
+    const identity = { public_id: user.public_id, username: user.username, email: user.email };
     await newcomer.post('/api/auth/login').send({ email: user.email, password: 'Password123' })
       .expect(201).expect({ ...identity, remainingAttempts: 5 });
     expect((await sessions.findOneByOrFail({
       token_hash: createHash('sha256').update(loginToken).digest('hex'),
     })).user_id).toBe(user.id);
-    await newcomer.get('/api/auth/me').expect(200).expect(identity);
+    await newcomer.get('/api/auth/me').expect(200).expect({ id: user.public_id, username: user.username, email: user.email });
     expect(await sessions.findOneByOrFail({ token_hash: originalHash })).toEqual(original);
-    await owner.get('/api/auth/me').expect(200).expect({ public_id: originalLogin.body.public_id, username: originalLogin.body.username });
+    await owner.get('/api/auth/me').expect(200).expect({ id: originalLogin.body.public_id, username: originalLogin.body.username, email: originalLogin.body.email });
     expect(sessionTokens).toHaveLength(0);
   });
 
@@ -630,6 +652,128 @@ describe('watershed reports', () => {
   it('rejects invalid river bounds through the API', async () => {
     await request(app.getHttpServer()).get('/api/watershed/river-streams').query({ bbox: '1,0,0,1' }).expect(400);
     await request(app.getHttpServer()).get('/api/watershed/river-streams/1/buffer').query({ distance: '10' }).expect(400);
+  });
+
+  describe('administrative reports', () => {
+    let admin: ReturnType<typeof request.agent>;
+    let superadmin: ReturnType<typeof request.agent>;
+    let regular: ReturnType<typeof request.agent>;
+    let owned: ReportEntity[];
+    let protectedReport: ReportEntity;
+    let anonymous: ReportEntity;
+
+    beforeAll(async () => {
+      const server = app.getHttpServer();
+      admin = request.agent(server);
+      superadmin = request.agent(server);
+      regular = request.agent(server);
+      for (const [agent, username, email] of [
+        [admin, 'reportadmin', 'reportadmin@example.com'],
+        [regular, 'reportuser', 'reportuser@example.com'],
+      ] as const) {
+        await agent.post('/api/auth/register').send({
+          username, email, password: 'Password123', confirmPassword: 'Password123',
+        }).expect(201);
+        await signIn(agent, email);
+      }
+      const users = database.getRepository(UserEntity);
+      const adminUser = await users.findOneByOrFail({ email: 'reportadmin@example.com' });
+      const regularUser = await users.findOneByOrFail({ email: 'reportuser@example.com' });
+      const adminRole = await database.getRepository(RoleEntity).findOneByOrFail({ name: 'admin' });
+      await users.update({ id: adminUser.id }, { role_id: adminRole.role_id });
+      await superadmin.post('/api/auth/login').send({
+        email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
+      }).expect(201);
+      const superUser = await users.findOneByOrFail({ email: testAuthConfig.superadmin.email });
+      const reports = database.getRepository(ReportEntity);
+      owned = await reports.save([
+        { user_id: regularUser.id, name: 'First report', geometry, results, area_km2: 1.25 },
+        { user_id: regularUser.id, name: 'Second report', geometry, results, area_km2: 1.25 },
+      ]);
+      protectedReport = await reports.save({
+        user_id: superUser.id, name: 'Protected report', geometry, results, area_km2: 1.25,
+      });
+      anonymous = await reports.save({
+        user_id: null, name: 'Unowned report', geometry, results, area_km2: 1.25,
+      });
+    });
+
+    it('limits full report listings and email searches to permitted owners', async () => {
+      await request(app.getHttpServer()).get('/api/watershed/admin/reports/1/100').expect(401);
+      await regular.get('/api/watershed/admin/reports/1/100').expect(403);
+      const visible = await admin.get('/api/watershed/admin/reports/1/100').expect(200);
+      expect(visible.body.reports.map((report: { id: string }) => report.id)).toContain(anonymous.public_id);
+      expect(visible.body.reports.map((report: { id: string }) => report.id)).not.toContain(protectedReport.public_id);
+      expect(visible.body.reports.find((report: { id: string }) => report.id === anonymous.public_id))
+        .toMatchObject({ user_username: null, user_email: null, geometry, results, area_km2: 1.25 });
+      expect(visible.body.reports.find((report: { id: string }) => report.id === owned[0].public_id))
+        .toMatchObject({ user_username: 'reportuser', user_email: 'reportuser@example.com' });
+      const all = await superadmin.get('/api/watershed/admin/reports/1/100').expect(200);
+      expect(all.body.reports.map((report: { id: string }) => report.id)).toContain(protectedReport.public_id);
+      const first = await admin.get('/api/watershed/admin/reports/by-email/1/1')
+        .query({ email: ' REPORTUSER@EXAMPLE.COM ' }).expect(200);
+      const second = await admin.get('/api/watershed/admin/reports/by-email/2/1')
+        .query({ email: 'reportuser@example.com' }).expect(200);
+      expect(first.body).toMatchObject({ page: 1, limit: 1, total: 2, totalPages: 2 });
+      expect([first.body.reports[0].id, second.body.reports[0].id].sort((a: string, b: string) => a.localeCompare(b)))
+        .toEqual(owned.map(report => report.public_id).sort((a, b) => a.localeCompare(b)));
+      const regularUser = await database.getRepository(UserEntity).findOneByOrFail({ email: 'reportuser@example.com' });
+      expect(first.body.reports[0]).toMatchObject({
+        user_username: regularUser.username, user_email: regularUser.email,
+        geometry, results, area_km2: 1.25,
+      });
+      expect(first.body.reports[0]).not.toHaveProperty('internal_id');
+      expect(first.body.reports[0]).not.toHaveProperty('user_public_id');
+      expect(Object.keys(first.body.reports[0])).toEqual(expect.arrayContaining([
+        'id', 'user_username', 'user_email', 'name', 'geometry', 'results', 'area_km2', 'created_at',
+      ]));
+      const hidden = await admin.get('/api/watershed/admin/reports/by-email/1/10')
+        .query({ email: testAuthConfig.superadmin.email }).expect(200);
+      expect(hidden.body).toMatchObject({ reports: [], total: 0, totalPages: 0 });
+      const revealed = await superadmin.get('/api/watershed/admin/reports/by-email/1/100')
+        .query({ email: testAuthConfig.superadmin.email }).expect(200);
+      expect(revealed.body.reports.map((report: { id: string }) => report.id)).toContain(protectedReport.public_id);
+      await admin.get('/api/watershed/admin/reports/1/101').expect(400);
+      await admin.get('/api/watershed/admin/reports/0/1').expect(400);
+      await admin.get('/api/watershed/admin/reports/by-email/1/10').query({ email: 'invalid' }).expect(400);
+      await admin.get('/api/watershed/admin/reports/by-email/1/10').expect(400);
+    });
+
+    it('restricts renaming and atomically deletes selected or all reports', async () => {
+      const rename = `/api/watershed/admin/report/${protectedReport.public_id}/rename`;
+      await request(app.getHttpServer()).delete('/api/watershed/admin/reports/all').expect(401);
+      await admin.post(rename).send({ name: 'Changed report' }).expect(403);
+      await regular.delete('/api/watershed/admin/reports/all').expect(403);
+      await admin.delete('/api/watershed/admin/reports/all').expect(403);
+      await admin.delete('/api/watershed/admin/reports/many').send({ ids: [owned[0].public_id] }).expect(403);
+      await superadmin.post('/api/watershed/admin/report/invalid/rename').send({ name: 'Changed report' }).expect(400);
+      await superadmin.post('/api/watershed/admin/report/00000000-0000-4000-8000-000000000000/rename')
+        .send({ name: 'Changed report' }).expect(404);
+      await superadmin.post(rename).send({ name: 'x' }).expect(400);
+      await superadmin.post(rename).send({ name: ' Changed report ' }).expect(201)
+        .expect({ success: true, name: 'Changed report' });
+      expect((await database.getRepository(ReportEntity).findOneByOrFail({ public_id: protectedReport.public_id })).name)
+        .toBe('Changed report');
+      await superadmin.delete('/api/watershed/admin/reports/many').send({ ids: [] }).expect(400);
+      await superadmin.delete('/api/watershed/admin/reports/many')
+        .send({ ids: [owned[0].public_id, owned[0].public_id.toUpperCase()] }).expect(400);
+      await superadmin.delete('/api/watershed/admin/reports/many').send({ ids: ['invalid'] }).expect(400);
+      await superadmin.delete('/api/watershed/admin/reports/many')
+        .send({ ids: [owned[0].public_id, '00000000-0000-4000-8000-000000000000'] }).expect(404);
+      expect(await database.getRepository(ReportEntity).findOneBy({ public_id: owned[0].public_id })).not.toBeNull();
+      await superadmin.delete('/api/watershed/admin/reports/many')
+        .send({ ids: [owned[0].public_id, protectedReport.public_id] }).expect(200)
+        .expect({ success: true, deleted: 2 });
+      const regularUser = await database.getRepository(UserEntity).findOneByOrFail({ email: 'reportuser@example.com' });
+      await superadmin.delete(`/api/user/${regularUser.public_id}`).expect(200);
+      const remaining = await admin.get('/api/watershed/admin/reports/1/100').expect(200);
+      expect(remaining.body.reports.find((report: { id: string }) => report.id === owned[1].public_id))
+        .toMatchObject({ user_username: null, user_email: null });
+      const count = await database.getRepository(ReportEntity).count();
+      await superadmin.delete('/api/watershed/admin/reports/all').expect(200)
+        .expect({ success: true, deleted: count });
+      expect(await database.getRepository(ReportEntity).count()).toBe(0);
+    });
   });
 
 });

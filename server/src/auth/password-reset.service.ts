@@ -31,7 +31,7 @@ export class PasswordResetService {
       attempts: 0,
     };
     const emailKey = this.emailKey(email);
-    const issued = await this.store.issue(emailKey, challenge);
+    const issued = await this.store.issue(emailKey, challenge);         //* issue stores new OTP and return "True"    |||  and also helps verify if the OTP is already sent (150 sec cooldown) and return "False"
     if (issued && user) {
       try {
         await this.mail.sendOtp(user.email, otp, user.username);

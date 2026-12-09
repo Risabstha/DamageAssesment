@@ -91,6 +91,8 @@ export class RedisStore implements OnModuleInit, OnModuleDestroy {
     if (this.client.isOpen) await this.client.close();
   }
 
+  //? If a reset challenge (reset-otp) is issued, it will be stored in Redis with a limited number of attempts.
+  //? This checks for an active OTP or reset authorization. If either exists, issue() returns false, so requestOTP does not send another email.
   async issue(emailKey: string, challenge: ResetChallenge): Promise<boolean> {
     const result = await this.evaluate(issueScript, this.keys(emailKey), [JSON.stringify(challenge)]);
     if (result !== 0 && result !== 1) throw new Error('Unexpected reset reservation result.');

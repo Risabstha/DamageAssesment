@@ -40,7 +40,7 @@ import { EmailVerificationMailService } from './email-verification-mail.service.
             inject: [REDIS_CONFIG],
         },
     ],
-    exports: [AuthService, AuthGuard, RolesGuard, SessionService, RateLimitService],
+    exports: [AuthService, AuthGuard, RolesGuard, SessionService, RateLimitService, PasswordService, AUTH_CONFIG],
 })
 
 //? Request received by AuthModel will reach RateLimitMiddleware first before hitting the AuthController routes.

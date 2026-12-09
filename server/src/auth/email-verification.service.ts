@@ -69,7 +69,7 @@ export class EmailVerificationService {
   //? Resends the verification email to the specified email address, respecting rate limits.
   async resend({ email }: EmailInput) {
     await this.checkResendLimit(email);
-    const issued = await this.repository.replaceToken(email, () => this.newToken());
+    const issued = await this.repository.replaceToken(email, () => this.newToken());    //* if email is verified or doesn't exist => sends null , if email exist and unverified sends verification-link and mail 
     if (issued) {
       try {
         await this.mail.send(issued.user.email, issued.user.username, issued.link);

@@ -97,7 +97,7 @@ export class AuthService implements OnApplicationBootstrap {
       throw new ForbiddenException({ message: 'Please verify your email before signing in.', code: 'EMAIL_UNVERIFIED' });
     }
     await this.sessionService.createSession(user.id, res, user.password_hash);
-    return { public_id: user.public_id, username: user.username, remainingAttempts: accountLoginAttemptLimit };
+    return { success:true, public_id: user.public_id, username: user.username, email: user.email };
   }
 
   //? Private methods can only be accessed within this class and are used for internal logic.

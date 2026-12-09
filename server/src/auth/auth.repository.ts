@@ -81,8 +81,8 @@ export class AuthRepository {
       token_hash: tokenHash, expires_at: MoreThan(new Date()),
     });
     if (!session) return null;
-    return this.users.findOne({
-      where: { id: session.user_id, email_verified: true },
+    return this.users.findOne({ 
+      where: { id: session.user_id, email_verified: true },           //* id are required cause sessiont table uses id as FK
       relations: { role: true },
       select: {
         id: true, public_id: true, username: true, email: true, role_id: true,

@@ -1,5 +1,6 @@
 import { ReportEntity } from '../src/database/entities/report.entity.js';
 import { AddReportPublicId1796019000000 } from '../src/database/migrations/1796019000000-add-report-public-id.js';
+import { AllowAnonymousReports1796019600000 } from '../src/database/migrations/1796019600000-allow-anonymous-reports.js';
 import { createTestDatabase, closeTestDatabase } from './postgres.js';
 
 describe('report public ID migration', () => {
@@ -37,6 +38,38 @@ describe('report public ID migration', () => {
         .rejects.toMatchObject({ driverError: { code: '23505', constraint: 'reports_public_id_key' } });
       await expect(database.query(`UPDATE ${prefix}.reports SET public_id = NULL WHERE id = $1`, [created.id]))
         .rejects.toMatchObject({ driverError: { code: '23502' } });
+    } finally {
+      await runner.release();
+      await closeTestDatabase(database);
+    }
+  });
+
+  it('allows anonymous reports without losing existing ownership or silently deleting data on rollback', async () => {
+    const database = await createTestDatabase();
+    const runner = database.createQueryRunner();
+    try {
+      if (database.options.type !== 'postgres' || !database.options.schema?.startsWith('test_'))
+        throw new Error('Report tests require an isolated PostgreSQL schema.');
+      const prefix = `"${database.options.schema}"`;
+      await database.query(`
+        INSERT INTO ${prefix}.users (id, username, email, salt, password_hash, role_id)
+        VALUES (1, 'owner', 'owner@example.com', 'salt', 'hash', 1)
+      `);
+      const reports = database.getRepository(ReportEntity);
+      const owner = await reports.save({ user_id: 1, name: 'Owner', geometry: {}, results: {}, area_km2: 1 });
+      const anonymous = await reports.save({ user_id: null, name: 'Anonymous', geometry: {}, results: {}, area_km2: 2 });
+      await expect(reports.save({ user_id: 99999, name: 'Invalid owner', geometry: {}, results: {}, area_km2: 1 }))
+        .rejects.toMatchObject({ driverError: { code: '23503' } });
+      const migration = new AllowAnonymousReports1796019600000();
+      await expect(migration.down(runner)).rejects.toMatchObject({ driverError: { code: '23502' } });
+      expect((await reports.findOneByOrFail({ id: anonymous.id })).user_id).toBeNull();
+      await reports.delete(anonymous.id);
+      await migration.down(runner);
+      await expect(reports.save({ user_id: null, name: 'No owner', geometry: {}, results: {}, area_km2: 2 }))
+        .rejects.toMatchObject({ driverError: { code: '23502' } });
+      await migration.up(runner);
+      expect((await reports.findOneByOrFail({ id: owner.id })).user_id).toBe(1);
+      expect((await reports.save({ user_id: null, name: 'New anonymous', geometry: {}, results: {}, area_km2: 3 })).user_id).toBeNull();
     } finally {
       await runner.release();
       await closeTestDatabase(database);

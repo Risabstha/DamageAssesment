@@ -94,7 +94,10 @@ describe('email verification', () => {
     const agent = request.agent(app.getHttpServer());
     const registration = await agent.post('/api/auth/register').send(credentials(email)).expect(201);
     expect(registration.headers['set-cookie']).toBeUndefined();
-    await agent.get('/api/auth/me').expect(200).expect({ public_id: null, username: null });
+    await agent.get('/api/user/me').expect(401);
+    await request(app.getHttpServer()).get('/api/user/me')
+      .set('Cookie', 'damage_assessment_session=invalid').expect(401);
+    await agent.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
     const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
     expect(user.email_verified).toBe(false);
     expect(await database.getRepository(SessionEntity).countBy({ user_id: user.id })).toBe(0);
@@ -112,11 +115,16 @@ describe('email verification', () => {
     expect(messages).toHaveLength(sent);
     await agent.post('/api/auth/verify-email').send({ token }).expect(200);
     expect((await database.getRepository(UserEntity).findOneByOrFail({ id: user.id })).email_verified).toBe(true);
-    expect((await database.getRepository(EmailVerificationTokenEntity).findOneByOrFail({ id: stored.id })).used_at).not.toBeNull();
+    expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: user.id })).toBe(0);
     await agent.post('/api/auth/verify-email').send({ token }).expect(400);
-    await agent.get('/api/auth/me').expect(200).expect({ public_id: null, username: null });
-    await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
-    await agent.get('/api/auth/me').expect(200).expect({ public_id: user.public_id, username: user.username });
+    await agent.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
+    await agent.post('/api/auth/login').send({ email: email.toUpperCase(), password: 'Password123' }).expect(201)
+      .expect(({ body }) => expect(body.email).toBe(email));
+    await agent.get('/api/auth/me').expect(200).expect({ id: user.public_id, username: user.username, email });
+    await agent.get('/api/user/me').expect(200).expect({ id: user.public_id, username: user.username, email });
+    await agent.post('/api/auth/logout').expect(201);
+    await agent.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
+    await agent.get('/api/user/me').expect(401);
   });
 
   it('distinguishes expired and invalid links and atomically consumes a token only once', async () => {
@@ -127,6 +135,7 @@ describe('email verification', () => {
     await database.getRepository(EmailVerificationTokenEntity).update({ token_hash: hash }, { expires_at: new Date(Date.now() - 1) });
     const expired = await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token: old }).expect(400);
     expect(expired.body.code).toBe('VERIFICATION_EXPIRED');
+    expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ token_hash: hash })).toBe(1);
     const invalid = await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token: '0'.repeat(64) }).expect(400);
     expect(invalid.body.code).toBe('VERIFICATION_INVALID');
     await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token: 123 }).expect(400);
@@ -138,7 +147,8 @@ describe('email verification', () => {
       request(app.getHttpServer()).post('/api/auth/verify-email').send({ token }),
     ]);
     expect(responses.map(response => response.status).sort((a, b) => a - b)).toEqual([200, 400]);
-    expect((await database.getRepository(EmailVerificationTokenEntity).findOneByOrFail({ token_hash: hash })).used_at).not.toBeNull();
+    const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
+    expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: user.id })).toBe(0);
   });
 
   it('invalidates old links on resend and gives the same response for unknown or verified accounts', async () => {
@@ -150,7 +160,11 @@ describe('email verification', () => {
     const current = tokenFor(email);
     expect(current).not.toBe(old);
     await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token: old }).expect(400);
+    const otherEmail = 'verify-other@example.com';
+    await request(app.getHttpServer()).post('/api/auth/register').send(credentials(otherEmail)).expect(201);
+    const other = await database.getRepository(UserEntity).findOneByOrFail({ email: otherEmail });
     await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token: current }).expect(200);
+    expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: other.id })).toBe(1);
     const count = messages.length;
     const verified = await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email }).expect(200);
     const unknown = await request(app.getHttpServer()).post('/api/auth/resend-verification').send({ email: 'unknown@example.com' }).expect(200);
@@ -158,7 +172,7 @@ describe('email verification', () => {
     expect(unknown.body).toEqual(response.body);
     expect(messages).toHaveLength(count);
     const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
-    expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: user.id })).toBe(2);
+    expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: user.id })).toBe(0);
   });
 
   it('rejects re-registration of an unverified email without changing the user or token', async () => {
@@ -234,6 +248,8 @@ describe('email verification', () => {
       expect(tokenFor(email)).toBe(original);
     }
     expect((await database.getRepository(UserEntity).findOneByOrFail({ email })).email_verified).toBe(true);
+    const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
+    expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: user.id })).toBe(0);
     await request(app.getHttpServer()).post('/api/auth/verify-email').send({ token: original }).expect(400);
   });
 
