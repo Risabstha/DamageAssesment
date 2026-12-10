@@ -193,7 +193,7 @@ export class WatershedController {
   adminReports(@Req() req: AuthenticatedRequest, @Param(LimitedPaginationParamsPipe) pagination: HistoryInput) {
     return this.reports.adminList(req.user.role, pagination);
   }
-
+          //* in admin control panel - add option to view result in detail page
   @Get('admin/reports/by-email/:page/:limit')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(['admin', 'superadmin'])

@@ -58,9 +58,9 @@ describe('user management', () => {
 
   it('updates, verifies, lists and deletes users while protecting the bootstrap account', async () => {
     const admin = request.agent(app.getHttpServer());
-    await admin.post('/api/auth/login').send({
+    await admin.post('/api/auth/login/admin').send({
       email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
-    }).expect(201);
+    }).expect(200);
     const email = 'managed@example.com';
     await request(app.getHttpServer()).post('/api/auth/register').send({
       username: 'Managed User', email, password: 'Password123', confirmPassword: 'Password123',
@@ -99,7 +99,7 @@ describe('user management', () => {
       queryLog.mockRestore();
     }
     const regularAdmin = request.agent(app.getHttpServer());
-    await regularAdmin.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
+    await regularAdmin.post('/api/auth/login/admin').send({ email, password: 'Password123' }).expect(200);
     await regularAdmin.get('/api/user/email').query({ email: testAuthConfig.superadmin.email }).expect(404);
     await regularAdmin.get('/api/user/email').query({ email: 'unknown@example.com' }).expect(404);
     await regularAdmin.get('/api/user/email').query({ email }).expect(200)
@@ -170,9 +170,9 @@ describe('user management', () => {
 
   it('atomically deletes multiple users while preserving their reports', async () => {
     const admin = request.agent(app.getHttpServer());
-    await admin.post('/api/auth/login').send({
+    await admin.post('/api/auth/login/admin').send({
       email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
-    }).expect(201);
+    }).expect(200);
     const emails = ['bulk-one@example.com', 'bulk-two@example.com'];
     for (const email of emails) {
       await request(app.getHttpServer()).post('/api/auth/register').send({
@@ -205,9 +205,9 @@ describe('user management', () => {
 
   it('accepts batches larger than 100 users', async () => {
     const admin = request.agent(app.getHttpServer());
-    await admin.post('/api/auth/login').send({
+    await admin.post('/api/auth/login/admin').send({
       email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
-    }).expect(201);
+    }).expect(200);
     const role = await database.getRepository(RoleEntity).findOneByOrFail({ name: 'user' });
     const ids = Array.from({ length: 101 }, () => randomUUID());
     await database.getRepository(UserEntity).insert(ids.map(id => ({

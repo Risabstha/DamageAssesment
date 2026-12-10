@@ -12,6 +12,12 @@ export type AuthUser = Pick<
   'id' | 'public_id' | 'username' | 'email' | 'role_id'
 > & { role: RoleName };
 
+export type SessionKind = 'user' | 'admin';
+const sessionCookies: Record<SessionKind, string> = {
+  user: 'damage_assessment_session',
+  admin: 'damage_assessment_session_admin',
+};
+
 @Injectable()
 export class SessionService {
   private readonly sameSite: 'strict' | 'lax' | 'none';
@@ -24,12 +30,26 @@ export class SessionService {
     this.sameSite = sameSite;
   }
 
-  //? Creates a new session for an existing user and sets the session cookie. 
-  async createSession(userId: number, res: Response, expectedPasswordHash: string): Promise<void> {
+  /*
+   ? Creates a new session for an existing user and sets the session cookie. 
+      * The first two lines are TypeScript overloads: they describe the method’s two allowed forms.
+      * The method attempts to create a unique session up to three times in case of conflicts.
+    ! The TS overloads make the return type more precise: TypeScript knows an admin login returns a role, while a normal login returns nothing. Without them, the admin caller would need to check whether the role is present.
+   */
+  createSession(userId: number, res: Response, expectedPasswordHash: string): Promise<void>;
+  createSession(userId: number, res: Response, expectedPasswordHash: string, adminOnly: true): Promise<RoleName>;
+  async createSession(userId: number, res: Response, expectedPasswordHash: string, adminOnly = false): Promise<RoleName | void> {
     try {
-      await this.createWithRetry(
-        (session) => this.authRepository.createSession(userId, session, expectedPasswordHash),
+      return await this.createWithRetry(            //* attempts to create a unique session and retries if necessary and sets cookies on session creation
+        async (session) => {
+          const role = adminOnly
+            ? await this.authRepository.createSession(userId, session, expectedPasswordHash, true)      //* true indicates adminOnly=true
+            : await this.authRepository.createSession(userId, session, expectedPasswordHash);
+          if (adminOnly && !role) throw new Error('Admin session was created without a role.');
+          return role;
+        },
         res,
+        adminOnly ? 'admin' : 'user',
       );
     } catch (error) {
       if (error instanceof CredentialsChangedError) {
@@ -39,9 +59,13 @@ export class SessionService {
     }
   }
 
+  //? Attempts to create a unique session by calling the provided persist function,  generates a session and retries if a session token collides.
+  //? Retries up to three times in case of conflicts with existing sessions.
+  //? Throws a ServiceUnavailableException if unable to create a unique session.
   private async createWithRetry<T>(
     persist: (session: NewSession) => Promise<T>,
     res: Response,
+    kind: SessionKind,
   ): Promise<T> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const session = this.generateSession();
@@ -50,7 +74,7 @@ export class SessionService {
           token_hash: this.hashToken(session.token),
           expires_at: session.expires,
         });
-        this.setCookie(res, session);
+        this.setCookie(res, session, kind);               //* sets cookies and send to client
         return created;
       } catch (error: unknown) {
         if (
@@ -71,8 +95,8 @@ export class SessionService {
 
   //? Validates the session token from the request and returns the authenticated user if valid. 
   //? Returns null if invalid or not found.
-  async validate(req: Request): Promise<AuthUser | null> {
-    const token = this.token(req);
+  async validate(req: Request, kind: SessionKind = 'user'): Promise<AuthUser | null> {
+    const token = this.token(req, kind);
     if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
     const user = await this.authRepository.findSessionUser(this.hashToken(token));
     if (!user) return null;
@@ -86,10 +110,10 @@ export class SessionService {
     };
   }
 
-  async revoke(req: Request, res: Response): Promise<void> {
-    const token = this.token(req);
+  async revoke(req: Request, res: Response, kind: SessionKind = 'user'): Promise<void> {
+    const token = this.token(req, kind);
     if (token) await this.authRepository.deleteSession(this.hashToken(token));
-    res.clearCookie('damage_assessment_session', { path: '/' });
+    res.clearCookie(sessionCookies[kind], { path: '/' });
   }
 
   private generateSession() {
@@ -98,8 +122,9 @@ export class SessionService {
     return { token, expires };
   }
 
-  private setCookie(res: Response, session: { token: string; expires: Date }) {
-    res.cookie('damage_assessment_session', session.token, {
+  //? Sets the session cookie on the response with the given session token and expiration.
+  private setCookie(res: Response, session: { token: string; expires: Date }, kind: SessionKind) {
+    res.cookie(sessionCookies[kind], session.token, {
       httpOnly: true,
       sameSite: this.sameSite,
       secure: process.env.NODE_ENV === 'production',    //* cookies_secure: true in production, false otherwise
@@ -112,11 +137,12 @@ export class SessionService {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private token(req: Request) {
+  private token(req: Request, kind: SessionKind) {
+    const prefix = `${sessionCookies[kind]}=`;
     return req.headers.cookie
       ?.split(';')
       .map((part) => part.trim())
-      .find((part) => part.startsWith('damage_assessment_session='))
-      ?.slice('damage_assessment_session='.length);
+      .find((part) => part.startsWith(prefix))
+      ?.slice(prefix.length);
   }
 }

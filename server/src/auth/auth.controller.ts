@@ -39,12 +39,20 @@ export class AuthController {
 
   @Get('me')
   async me(@Req() req: Request) {
-    const user = await this.auth.current(req);    //* req contains the HTTPonly cookie with the authentication token
+    const user = await this.auth.current(req); //* req contains the HTTPonly cookie with the authentication token
     return {
-      id: user?.public_id ?? null,        //* send public_id as id
-      username: user?.username ?? null,   //* client uses username for display purposes
+      id: user?.public_id ?? null, //* send public_id as id
+      username: user?.username ?? null, //* client uses username for display purposes
       email: user?.email ?? null,
     };
+  }
+
+  @Get('me/admin')
+  async adminMe(@Req() req: Request) {
+    const user = await this.auth.current(req, 'admin');
+    if (!user || (user.role !== 'admin' && user.role !== 'superadmin'))
+      return { id: null, username: null, email: null, role: null };
+    return { id: user.public_id, username: user.username, email: user.email, role: user.role };
   }
 
   /*
@@ -83,7 +91,7 @@ export class AuthController {
   //? If user is Register and verified, and try to register again : says "user already registered"
   //? If user is not registered : create a new unverified user record and send verification email
   //? If user is registered but not verified and tries to register again, request email verification instead.
-  @Post('register')                                   //* status 201 after successful registration ( saves users record (unverified) )
+  @Post('register') //* status 201 after successful registration ( saves users record (unverified) )
   register(
     @Body(RegistrationPipe) body: Registration,
     @Res({ passthrough: true }) res: Response,
@@ -94,8 +102,8 @@ export class AuthController {
   }
 
   //? email verification_token are stored in db table for verifying user token is valid
-  @Post('verify-email')                                               //*  the verification token expires after 30 minutes
-  @HttpCode(200)                                                      //* If verification was missed, an unverified user can request a new email.
+  @Post('verify-email') //*  the verification token expires after 30 minutes
+  @HttpCode(200) //* If verification was missed, an unverified user can request a new email.
   verifyEmail(@Body(VerificationTokenPipe) body: VerificationInput) {
     //* This route is not using @Res() at all. and for handeling responses, NestJS will automatically use standart response handling and send the response based on the return value.
     return this.emailVerification.verify(body);
@@ -123,6 +131,11 @@ export class AuthController {
     return this.auth.logout(req, res);
   }
 
+  @Post('logout/admin')
+  adminLogout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.auth.logout(req, res, 'admin');
+  }
+
   @Post('forgetPassword')
   @HttpCode(200)
   forgetPassword(@Body(EmailPipe) body: EmailInput) {
@@ -143,7 +156,7 @@ export class AuthController {
   @Post('verifyOTP')
   @HttpCode(200)
   async verifyOTP(
-    @Body(OtpPipe) body: OtpInput,              //* body -> receives pipes output   |||   OtpInput -> the output contains email and otp.
+    @Body(OtpPipe) body: OtpInput, //* body -> receives pipes output   |||   OtpInput -> the output contains email and otp.
     @Res({ passthrough: true }) res: Response,
   ) {
     return this.withRetryAfter(() => this.passwordReset.verify(body), res);
@@ -159,7 +172,7 @@ export class AuthController {
     res.clearCookie('damage_assessment_session', { path: '/' });
     return result;
   }
-  
+
   /*
    ? when a wrapped action throws a 429 containing retryAfterSeconds, it sets the Retry-After header and rethrows the error.
       * On the client:
@@ -182,12 +195,20 @@ export class AuthController {
           'retryAfterSeconds' in response &&
           typeof response.retryAfterSeconds === 'number'
         ) {
-          res.setHeader('Retry-After', response.retryAfterSeconds);     //* Only display timer so user cannot abuse verification mail requests
+          res.setHeader('Retry-After', response.retryAfterSeconds); //* Only display timer so user cannot abuse verification mail requests
         }
       }
       throw error;
     }
   }
 
-
+  //? Admin login endpoint
+  @Post('login/admin')
+  @HttpCode(200)
+  async adminLogin(
+    @Body(LoginPipe) body: Credentials,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.withRetryAfter(() => this.auth.adminLogin(body, res), res);
+  }
 }

@@ -18,11 +18,16 @@ export const testRateLimits = {
     recordFailedAttempt: async () => ({ locked: false, retryAfterSeconds: 0, remainingAttempts: 4 }),
     clearFailedAttempts: async () => ({ locked: false, retryAfterSeconds: 0 }),
   },
+  adminAccountRateLimiter: {
+    isAdminAccountLocked: async () => ({ locked: false, retryAfterSeconds: 0 }),
+    recordAdminFailedAttempt: async () => ({ locked: false, retryAfterSeconds: 0, remainingAttempts: 4 }),
+    clearAdminFailedAttempts: async () => ({ locked: false, retryAfterSeconds: 0 }),
+  },
   verificationResendRateLimiter: {
     record: async () => ({ locked: false, retryAfterSeconds: 0 }),
     reserveCooldown: async () => ({ locked: false, retryAfterSeconds: 0 }),
   },
-} satisfies Pick<RateLimitService, 'key' | 'incrementIp' | 'decrementIp' | 'resetIp' | 'accountRateLimiter' | 'verificationResendRateLimiter'>;
+} satisfies Pick<RateLimitService, 'key' | 'incrementIp' | 'decrementIp' | 'resetIp' | 'accountRateLimiter' | 'adminAccountRateLimiter' | 'verificationResendRateLimiter'>;
 
 export const testRedisConfig: RedisConfig = {
   redis: { host: '127.0.0.1', port: 6379 },

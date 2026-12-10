@@ -37,11 +37,22 @@ export class UserController {
 
   //* User endpoints
   @Get('me')
-  me(@Req() req: AuthenticatedRequest) {
+  async me(@Req() req: AuthenticatedRequest) {
     return {
       id: req.user.public_id,
       username: req.user.username,
       email: req.user.email,
+    };
+  }
+
+  @Get('me/admin')
+  @Roles(['admin', 'superadmin'])
+  async adminMe(@Req() req: AuthenticatedRequest) {
+    return {
+      id: req.user.public_id,
+      username: req.user.username,
+      email: req.user.email,
+      role: req.user.role,  //* includes the role of the admin user
     };
   }
 

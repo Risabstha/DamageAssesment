@@ -180,6 +180,32 @@ export class RateLimitService {
       ),
   };
 
+    //? Handles account-level rate limiting for login attempts
+  readonly adminAccountRateLimiter = {
+    isAdminAccountLocked: (email: string) =>
+      //* checks if the account is locked
+      this.checkLock(this.key('admin-account-login', normalizeEmail(email))), //* calles key generation method for checking
+    recordAdminFailedAttempt: (email: string) =>
+      //* If the account has a failed login attempt, record it and update the remaining attempts
+      this.recordAction(
+        this.key('admin-account-login', normalizeEmail(email)),
+        600_000,
+        accountLoginAttemptLimit,
+        'remainingAttempts',
+      ),
+    //! If the account is already locked, it does not delete the lock; the lock stays until its 10-minute expiry.
+    //! If the account isn’t locked, clearFailedAttempts() deletes that streak ||| for example, a correct password after 3 wrong attempts resets the count to zero.
+    clearAdminFailedAttempts: async (email: string): Promise<LockStatus> =>
+      //* Clears all failed login attempts for the account and returns the updated lock status
+      this.lockStatus(
+        await this.evaluate(
+          clearFailuresScript,
+          this.key('admin-account-login', normalizeEmail(email)),
+        ),
+      ),
+  };
+
+
   //? Handles user account action rate limiting for profile updates and password attempts
   //? profile lock : user can only update their profile a limited number of times within a specific time window
   //? password update (wrong current password) failure lock : user can only fail password attempts a limited number of times within a specific time window

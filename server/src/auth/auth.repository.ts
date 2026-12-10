@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import type { EntityManager } from 'typeorm';
 import { UserEntity } from '../database/entities/user.entity.js';
 import { SessionEntity } from '../database/entities/session.entity.js';
 import { RoleEntity } from '../database/entities/role.entity.js';
+import type { RoleName } from '../database/entities/role.entity.js';
 import type { PasswordData } from './password.service.js';
 
 export class CredentialsChangedError extends Error {
@@ -46,13 +47,21 @@ export class AuthRepository {
     });
   }
 
-  async createSession(userId: number, sessionData: NewSession, expectedPasswordHash: string): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
+  async createSession(userId: number, sessionData: NewSession, expectedPasswordHash: string, adminOnly = false): Promise<RoleName | undefined> {
+    return this.dataSource.transaction(async (manager) => {
       const user = await manager.getRepository(UserEntity).findOne({
         where: { id: userId }, lock: { mode: 'pessimistic_write' },
       });
       if (!user || !user.email_verified || user.password_hash !== expectedPasswordHash) throw new CredentialsChangedError();
+      let roleName: RoleName | undefined;
+      if (adminOnly) {
+        const role = await manager.getRepository(RoleEntity).findOneByOrFail({ role_id: user.role_id });
+        if (role.name !== 'admin' && role.name !== 'superadmin')
+          throw new ForbiddenException('Admin access required.');
+        roleName = role.name;
+      }
       await this.insertSession({ ...sessionData, user_id: userId }, manager);
+      return roleName;
     });
   }
 

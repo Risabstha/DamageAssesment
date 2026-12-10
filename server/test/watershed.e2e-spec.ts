@@ -101,6 +101,103 @@ describe('watershed reports', () => {
     await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
   }
 
+  it('only creates admin-login sessions for admins and superadmins', async () => {
+    const server = app.getHttpServer();
+    const email = 'admin-login-role@example.com';
+    await request(server).post('/api/auth/register').send({
+      username: 'adminloginrole', email, password: 'Password123', confirmPassword: 'Password123',
+    }).expect(201);
+    await confirm(email);
+    const users = database.getRepository(UserEntity);
+    const user = await users.findOneByOrFail({ email });
+    const sessions = database.getRepository(SessionEntity);
+    const denied = await request(server).post('/api/auth/login/admin')
+      .send({ email, password: 'Password123' }).expect(403);
+    expect(denied.headers['set-cookie']).toBeUndefined();
+    expect(await sessions.countBy({ user_id: user.id })).toBe(0);
+    await request(server).post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
+    const adminRole = await database.getRepository(RoleEntity).findOneByOrFail({ name: 'admin' });
+    await users.update(user.id, { role_id: adminRole.role_id });
+    const admin = request.agent(server);
+    const adminLogin = await admin.post('/api/auth/login/admin').send({ email, password: 'Password123' }).expect(200);
+    expect(adminLogin.body).toMatchObject({ success: true, public_id: user.public_id, username: user.username, email, role: 'admin' });
+    await admin.get('/api/user/list/1/10').expect(200);
+    const superadmin = request.agent(server);
+    const superLogin = await superadmin.post('/api/auth/login/admin').send({
+      email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
+    }).expect(200);
+    expect(superLogin.body.role).toBe('superadmin');
+    await superadmin.get('/api/user/list/1/10').expect(200);
+  });
+
+  it('rejects admin login if the role changes before session creation', async () => {
+    const server = app.getHttpServer();
+    const email = 'admin-login-demoted@example.com';
+    await request(server).post('/api/auth/register').send({
+      username: 'demotedadmin', email, password: 'Password123', confirmPassword: 'Password123',
+    }).expect(201);
+    await confirm(email);
+    const users = database.getRepository(UserEntity);
+    const roles = database.getRepository(RoleEntity);
+    const user = await users.findOneByOrFail({ email });
+    await users.update(user.id, { role_id: (await roles.findOneByOrFail({ name: 'admin' })).role_id });
+    const repository = app.get(AuthRepository);
+    const createSession = repository.createSession.bind(repository);
+    const spy = vi.spyOn(repository, 'createSession').mockImplementationOnce(async (...args) => {
+      await users.update(user.id, { role_id: (await roles.findOneByOrFail({ name: 'user' })).role_id });
+      return createSession(...args);
+    });
+    try {
+      const response = await request(server).post('/api/auth/login/admin')
+        .send({ email, password: 'Password123' }).expect(403);
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(await database.getRepository(SessionEntity).countBy({ user_id: user.id })).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps user and admin cookies, authentication, and logout independent', async () => {
+    const server = app.getHttpServer();
+    const agent = request.agent(server);
+    const email = 'independent-sessions@example.com';
+    await request(server).post('/api/auth/register').send({
+      username: 'independent', email, password: 'Password123', confirmPassword: 'Password123',
+    }).expect(201);
+    await confirm(email);
+    const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
+    const login = await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
+    expect(login.headers['set-cookie'][0]).toMatch(/^damage_assessment_session=/);
+    await agent.get('/api/user/list/1/10').expect(401);
+    const adminLogin = await agent.post('/api/auth/login/admin').send({
+      email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
+    }).expect(200);
+    expect(adminLogin.headers['set-cookie'][0]).toMatch(/^damage_assessment_session_admin=/);
+    const oldAdminCookie: string = adminLogin.headers['set-cookie'][0].split(';')[0];
+    const admin = await database.getRepository(UserEntity).findOneByOrFail({ email: testAuthConfig.superadmin.email });
+    await agent.get('/api/auth/me').expect(200).expect({ id: user.public_id, username: user.username, email });
+    await agent.get('/api/auth/me/admin').expect(200)
+      .expect({ id: admin.public_id, username: admin.username, email: admin.email, role: 'superadmin' });
+    await agent.get('/api/user/me').expect(200).expect({ id: user.public_id, username: user.username, email });
+    await agent.get('/api/user/list/1/10').expect(200);
+    const adminLogout = await agent.post('/api/auth/logout/admin').expect(201);
+    expect(adminLogout.headers['set-cookie'][0]).toMatch(/^damage_assessment_session_admin=;/);
+    await request(server).get('/api/user/list/1/10').set('Cookie', oldAdminCookie).expect(401);
+    await agent.get('/api/user/list/1/10').expect(401);
+    await agent.get('/api/user/me').expect(200);
+    await agent.post('/api/auth/login/admin').send({
+      email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
+    }).expect(200);
+    const logout = await agent.post('/api/auth/logout').expect(201);
+    expect(logout.headers['set-cookie'][0]).toMatch(/^damage_assessment_session=;/);
+    const oldUserCookie: string = login.headers['set-cookie'][0].split(';')[0];
+    await request(server).get('/api/user/me').set('Cookie', oldUserCookie).expect(401);
+    await agent.get('/api/user/me').expect(401);
+    await agent.get('/api/user/list/1/10').expect(200);
+    await agent.get('/api/auth/me/admin').expect(200)
+      .expect({ id: admin.public_id, username: admin.username, email: admin.email, role: 'superadmin' });
+  });
+
   it('provisions the configured superadmin once without resetting their credentials', async () => {
     const users = database.getRepository(UserEntity);
     const before = await users.findOneOrFail({
@@ -681,9 +778,10 @@ describe('watershed reports', () => {
       const regularUser = await users.findOneByOrFail({ email: 'reportuser@example.com' });
       const adminRole = await database.getRepository(RoleEntity).findOneByOrFail({ name: 'admin' });
       await users.update({ id: adminUser.id }, { role_id: adminRole.role_id });
-      await superadmin.post('/api/auth/login').send({
+      await admin.post('/api/auth/login/admin').send({ email: adminUser.email, password: 'Password123' }).expect(200);
+      await superadmin.post('/api/auth/login/admin').send({
         email: testAuthConfig.superadmin.email, password: testAuthConfig.superadmin.password,
-      }).expect(201);
+      }).expect(200);
       const superUser = await users.findOneByOrFail({ email: testAuthConfig.superadmin.email });
       const reports = database.getRepository(ReportEntity);
       owned = await reports.save([
@@ -700,7 +798,7 @@ describe('watershed reports', () => {
 
     it('limits full report listings and email searches to permitted owners', async () => {
       await request(app.getHttpServer()).get('/api/watershed/admin/reports/1/100').expect(401);
-      await regular.get('/api/watershed/admin/reports/1/100').expect(403);
+      await regular.get('/api/watershed/admin/reports/1/100').expect(401);
       const visible = await admin.get('/api/watershed/admin/reports/1/100').expect(200);
       expect(visible.body.reports.map((report: { id: string }) => report.id)).toContain(anonymous.public_id);
       expect(visible.body.reports.map((report: { id: string }) => report.id)).not.toContain(protectedReport.public_id);
@@ -743,7 +841,7 @@ describe('watershed reports', () => {
       const rename = `/api/watershed/admin/report/${protectedReport.public_id}/rename`;
       await request(app.getHttpServer()).delete('/api/watershed/admin/reports/all').expect(401);
       await admin.post(rename).send({ name: 'Changed report' }).expect(403);
-      await regular.delete('/api/watershed/admin/reports/all').expect(403);
+      await regular.delete('/api/watershed/admin/reports/all').expect(401);
       await admin.delete('/api/watershed/admin/reports/all').expect(403);
       await admin.delete('/api/watershed/admin/reports/many').send({ ids: [owned[0].public_id] }).expect(403);
       await superadmin.post('/api/watershed/admin/report/invalid/rename').send({ name: 'Changed report' }).expect(400);

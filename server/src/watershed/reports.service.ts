@@ -77,8 +77,8 @@ export class ReportsService {
       .addSelect('owner.username', 'user_username')                     //* adds more fields without replacing the existing selection
       .addSelect('owner.email', 'user_email')
       .addSelect('report.name', 'name')
-      .addSelect('report.geometry', 'geometry')
-      .addSelect('report.results', 'results')
+      // .addSelect('report.geometry', 'geometry')
+      // .addSelect('report.results', 'results')
       .addSelect('report.area_km2', 'area_km2')
       .addSelect('report.created_at', 'created_at');
     if (role !== 'superadmin') {
