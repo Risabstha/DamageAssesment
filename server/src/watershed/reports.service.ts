@@ -13,8 +13,6 @@ interface AdminReportRow {
   user_username: string | null;
   user_email: string | null;
   name: string;
-  geometry: unknown;
-  results: unknown;
   area_km2: number;
   created_at: Date;
 }
@@ -69,9 +67,7 @@ export class ReportsService {
 
   //? .addSelect, .getCount, .addWhere,etc are syntax for TypeORM QueryBuilder methods used to construct SQL queries programmatically.
   async adminList(role: RoleName, { page, limit }: PaginationInput, email?: string) {
-    const query = this.reports.createQueryBuilder('report')
-      .leftJoin(UserEntity, 'owner', 'owner.id = report.user_id')       //* (user and report relationship) UserEntity - table to join, 'owner' - alias used to refer to that table in the query, 'owner.id = report.user_id' - join condition
-      .leftJoin(RoleEntity, 'ownerRole', 'ownerRole.role_id = owner.role_id')
+    const query = this.adminVisibleReports(role)
       .select('report.id', 'internal_id')                               //* sets the initial field selection
       .addSelect('report.public_id', 'id')    
       .addSelect('owner.username', 'user_username')                     //* adds more fields without replacing the existing selection
@@ -81,10 +77,7 @@ export class ReportsService {
       // .addSelect('report.results', 'results')
       .addSelect('report.area_km2', 'area_km2')
       .addSelect('report.created_at', 'created_at');
-    if (role !== 'superadmin') {
-      query.andWhere('(owner.id IS NULL OR ownerRole.name != :excludedRole)', { excludedRole: 'superadmin' });
-    }
-    if (email !== undefined) query.andWhere('owner.email = :email', { email });       //* addWhere adds condition 
+    if (email !== undefined) query.andWhere('owner.email = :email', { email });       //* addWhere adds condition , if email is incorrect return an empty list of reports
     const total = await query.getCount();                                             //*  executes a count query
     const rows = await query.orderBy('report.id', 'DESC')
       .offset((page - 1) * limit).limit(limit).getRawMany<AdminReportRow>();
@@ -92,11 +85,43 @@ export class ReportsService {
       reports: rows.map(row => ({
         id: row.id, user_username: row.user_username, user_email: row.user_email,
         name: row.name || `Report #${row.internal_id}`,
-        geometry: row.geometry, results: row.results, area_km2: row.area_km2,
+        area_km2: row.area_km2,
         created_at: this.createdAt(row),
       })),
       page, limit, total, totalPages: Math.ceil(total / limit),
     };
+  }
+
+  async adminDetail(role: RoleName, id: string) {
+    const row = await this.adminVisibleReports(role)
+      .select('report.id', 'internal_id')
+      .addSelect('report.public_id', 'id')
+      .addSelect('owner.username', 'user_username')
+      .addSelect('owner.email', 'user_email')
+      .addSelect('report.name', 'name')
+      .addSelect('report.geometry', 'geometry')
+      .addSelect('report.results', 'results')
+      .addSelect('report.area_km2', 'area_km2')
+      .addSelect('report.created_at', 'created_at')
+      .andWhere('report.public_id = :id', { id })
+      .getRawOne<AdminReportRow & { geometry: unknown; results: unknown }>();
+    if (!row) throw new NotFoundException('Report not found.');
+    return {
+      id: row.id, user_username: row.user_username, user_email: row.user_email,
+      name: row.name || `Report #${row.internal_id}`,
+      geometry: row.geometry, results: row.results, area_km2: row.area_km2,
+      created_at: this.createdAt(row),
+    };
+  }
+
+  private adminVisibleReports(role: RoleName) {
+    const query = this.reports.createQueryBuilder('report')
+      .leftJoin(UserEntity, 'owner', 'owner.id = report.user_id')
+      .leftJoin(RoleEntity, 'ownerRole', 'ownerRole.role_id = owner.role_id');
+    if (role !== 'superadmin') {
+      query.andWhere('(owner.id IS NULL OR ownerRole.name != :excludedRole)', { excludedRole: 'superadmin' });
+    }
+    return query;
   }
 
   async adminDeleteMany(ids: string[]) {

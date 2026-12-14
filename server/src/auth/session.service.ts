@@ -13,7 +13,7 @@ export type AuthUser = Pick<
 > & { role: RoleName };
 
 export type SessionKind = 'user' | 'admin';
-const sessionCookies: Record<SessionKind, string> = {
+export const sessionCookies: Readonly<Record<SessionKind, string>> = {
   user: 'damage_assessment_session',
   admin: 'damage_assessment_session_admin',
 };

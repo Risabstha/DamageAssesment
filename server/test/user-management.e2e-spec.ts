@@ -100,6 +100,7 @@ describe('user management', () => {
     }
     const regularAdmin = request.agent(app.getHttpServer());
     await regularAdmin.post('/api/auth/login/admin').send({ email, password: 'Password123' }).expect(200);
+    await regularAdmin.put(`/api/user/${target.public_id}/verify`).expect(403);
     await regularAdmin.get('/api/user/email').query({ email: testAuthConfig.superadmin.email }).expect(404);
     await regularAdmin.get('/api/user/email').query({ email: 'unknown@example.com' }).expect(404);
     await regularAdmin.get('/api/user/email').query({ email }).expect(200)
@@ -168,6 +169,67 @@ describe('user management', () => {
     await agent.post('/api/auth/login').send({ email, password: 'NewPassword123' }).expect(201);
   });
 
+  it.each(['admin', 'superadmin'] as const)('updates an authenticated %s account using its admin session', async (roleName) => {
+    const agent = request.agent(app.getHttpServer());
+    const email = `admin-self-service-${roleName}@example.com`;
+    await request(app.getHttpServer()).post('/api/auth/register').send({
+      username: 'Admin Self Service', email, password: 'Password123', confirmPassword: 'Password123',
+    }).expect(201);
+    const users = database.getRepository(UserEntity);
+    const user = await users.findOneByOrFail({ email });
+    const role = await database.getRepository(RoleEntity).findOneByOrFail({ name: roleName });
+    await users.update(user.id, { email_verified: true, role_id: role.role_id });
+    await agent.post('/api/auth/login/admin').send({ email, password: 'Password123' }).expect(200);
+    await agent.put('/api/user/update-profile').send({ username: 'Wrong Session' }).expect(401);
+    await agent.put('/api/user/update-profile/admin').send({ username: 'x' }).expect(400);
+    await agent.put('/api/user/update-profile/admin').send({ username: ' Updated Admin ' }).expect(200);
+    await agent.get('/api/user/me/admin').expect(200)
+      .expect(({ body }) => expect(body).toMatchObject({ id: user.public_id, username: 'Updated Admin', email, role: roleName }));
+    await agent.put('/api/user/update-password/admin').send({
+      currentPassword: 'Password123', newPassword: 'NewPassword123', confirmPassword: 'Mismatch123',
+    }).expect(400);
+    await agent.put('/api/user/update-password/admin').send({
+      currentPassword: 'incorrect', newPassword: 'NewPassword123', confirmPassword: 'NewPassword123',
+    }).expect(401);
+    await agent.get('/api/user/me/admin').expect(200);
+    await agent.post('/api/auth/login').send({ email, password: 'Password123' }).expect(201);
+    expect(await database.getRepository(SessionEntity).countBy({ user_id: user.id })).toBe(2);
+    const changed = await agent.put('/api/user/update-password/admin').send({
+      currentPassword: 'Password123', newPassword: 'NewPassword123', confirmPassword: 'NewPassword123',
+    }).expect(200);
+    expect(changed.headers['set-cookie']).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^damage_assessment_session_admin=;/),
+      expect.stringMatching(/^damage_assessment_session=;/),
+    ]));
+    expect(await database.getRepository(SessionEntity).countBy({ user_id: user.id })).toBe(0);
+    await agent.get('/api/user/me/admin').expect(401);
+    await agent.get('/api/user/me').expect(401);
+    await agent.post('/api/auth/login/admin').send({ email, password: 'Password123' }).expect(401);
+    await agent.post('/api/auth/login/admin').send({ email, password: 'NewPassword123' }).expect(200);
+  });
+
+  it('requires an admin session for admin account updates', async () => {
+    const profile = '/api/user/update-profile/admin';
+    const password = '/api/user/update-password/admin';
+    await request(app.getHttpServer()).put(profile).send({ username: 'Unauthorized' }).expect(401);
+    await request(app.getHttpServer()).put(password).send({
+      currentPassword: 'Password123', newPassword: 'NewPassword123', confirmPassword: 'NewPassword123',
+    }).expect(401);
+    const agent = request.agent(app.getHttpServer());
+    const email = 'regular-admin-self-service@example.com';
+    await request(app.getHttpServer()).post('/api/auth/register').send({
+      username: 'Regular Account', email, password: 'Password123', confirmPassword: 'Password123',
+    }).expect(201);
+    await database.getRepository(UserEntity).update({ email }, { email_verified: true });
+    await agent.post('/api/auth/login').send({
+      email, password: 'Password123',
+    }).expect(201);
+    await agent.put(profile).send({ username: 'Unauthorized' }).expect(401);
+    await agent.put(password).send({
+      currentPassword: 'Password123', newPassword: 'NextPassword123', confirmPassword: 'NextPassword123',
+    }).expect(401);
+  });
+
   it('atomically deletes multiple users while preserving their reports', async () => {
     const admin = request.agent(app.getHttpServer());
     await admin.post('/api/auth/login/admin').send({
@@ -189,12 +251,20 @@ describe('user management', () => {
     const userAgent = request.agent(app.getHttpServer());
     await userAgent.post('/api/auth/login').send({ email: users[0].email, password: 'Password123' }).expect(201);
     const ids = users.map(user => user.public_id);
-    await admin.delete('/api/user/bulk').send({ ids: [...ids, randomUUID()] }).expect(404);
-    await admin.delete('/api/user/bulk').send({ ids: [...ids, configured.public_id] }).expect(403);
+    const adminRole = await database.getRepository(RoleEntity).findOneByOrFail({ name: 'admin' });
+    await database.getRepository(UserEntity).update(users[1].id, { role_id: adminRole.role_id, email_verified: true });
+    const regularAdmin = request.agent(app.getHttpServer());
+    await regularAdmin.post('/api/auth/login/admin').send({ email: users[1].email, password: 'Password123' }).expect(200);
+    await userAgent.delete('/api/user/many').send({ ids }).expect(401);
+    await regularAdmin.delete('/api/user/many').send({ ids }).expect(403);
+    await admin.delete('/api/user/many').send({ ids: [] }).expect(400);
+    await admin.delete('/api/user/many').send({ ids: [ids[0], ids[0]] }).expect(400);
+    await admin.delete('/api/user/many').send({ ids: [...ids, randomUUID()] }).expect(404);
+    await admin.delete('/api/user/many').send({ ids: [...ids, configured.public_id] }).expect(403);
     expect(await database.getRepository(UserEntity).countBy({ public_id: In(ids) })).toBe(2);
     expect(await database.getRepository(ReportEntity).findBy({ id: In(reports.map(report => report.id)) }))
       .toEqual(expect.arrayContaining(users.map(user => expect.objectContaining({ user_id: user.id }))));
-    await admin.delete('/api/user/bulk').send({ ids }).expect(200);
+    await admin.delete('/api/user/many').send({ ids }).expect(200);
     expect(await database.getRepository(UserEntity).countBy({ public_id: In(ids) })).toBe(0);
     expect(await database.getRepository(ReportEntity).findBy({ id: In(reports.map(report => report.id)) }))
       .toEqual(expect.arrayContaining(reports.map(report => expect.objectContaining({ id: report.id, user_id: null }))));
@@ -214,7 +284,7 @@ describe('user management', () => {
       public_id: id, username: 'Bulk User', email: `${id}@example.com`,
       salt: 'a'.repeat(32), password_hash: 'test-hash', role_id: role.role_id, email_verified: true,
     })));
-    await admin.delete('/api/user/bulk').send({ ids }).expect(200);
+    await admin.delete('/api/user/many').send({ ids }).expect(200);
     expect(await database.getRepository(UserEntity).countBy({ public_id: In(ids) })).toBe(0);
   });
 });

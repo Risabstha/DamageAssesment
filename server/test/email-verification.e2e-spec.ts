@@ -97,7 +97,7 @@ describe('email verification', () => {
     await agent.get('/api/user/me').expect(401);
     await request(app.getHttpServer()).get('/api/user/me')
       .set('Cookie', 'damage_assessment_session=invalid').expect(401);
-    await agent.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
+    await agent.get('/api/user/me').expect(200).expect({ id: null, username: null, email: null });
     const user = await database.getRepository(UserEntity).findOneByOrFail({ email });
     expect(user.email_verified).toBe(false);
     expect(await database.getRepository(SessionEntity).countBy({ user_id: user.id })).toBe(0);
@@ -117,13 +117,13 @@ describe('email verification', () => {
     expect((await database.getRepository(UserEntity).findOneByOrFail({ id: user.id })).email_verified).toBe(true);
     expect(await database.getRepository(EmailVerificationTokenEntity).countBy({ user_id: user.id })).toBe(0);
     await agent.post('/api/auth/verify-email').send({ token }).expect(400);
-    await agent.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
+    await agent.get('/api/user/me').expect(200).expect({ id: null, username: null, email: null });
     await agent.post('/api/auth/login').send({ email: email.toUpperCase(), password: 'Password123' }).expect(201)
       .expect(({ body }) => expect(body.email).toBe(email));
-    await agent.get('/api/auth/me').expect(200).expect({ id: user.public_id, username: user.username, email });
+    await agent.get('/api/user/me').expect(200).expect({ id: user.public_id, username: user.username, email });
     await agent.get('/api/user/me').expect(200).expect({ id: user.public_id, username: user.username, email });
     await agent.post('/api/auth/logout').expect(201);
-    await agent.get('/api/auth/me').expect(200).expect({ id: null, username: null, email: null });
+    await agent.get('/api/user/me').expect(200).expect({ id: null, username: null, email: null });
     await agent.get('/api/user/me').expect(401);
   });
 

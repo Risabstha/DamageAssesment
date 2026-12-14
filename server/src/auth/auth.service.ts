@@ -146,7 +146,9 @@ export class AuthService implements OnApplicationBootstrap {
 
   async requireUser(req: Request, kind: SessionKind = 'user'): Promise<AuthUser> {
     const user = await this.current(req, kind);
-    if (!user) throw new UnauthorizedException('Please sign in.');
+    if (!user) {
+      throw new UnauthorizedException('Please sign in.');
+    }
     /*
      * By default NestJS return something similar to :  
      *    {

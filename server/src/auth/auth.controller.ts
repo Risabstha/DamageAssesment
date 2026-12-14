@@ -7,6 +7,7 @@ import {
   Post,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
@@ -28,6 +29,9 @@ import type {
   ResetInput,
   VerificationInput,
 } from '../common/pipes/auth.pipes.js';
+import { AuthGuard } from '../common/guards/auth/auth.guard.js';
+import { RolesGuard } from '../common/guards/roles/roles.guard.js';
+import { Roles } from '../common/decorators/roles.decorator.js';
 
 @Controller('api/auth')
 export class AuthController {
@@ -127,11 +131,17 @@ export class AuthController {
   }
 
   @Post('logout')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(['user','admin','superadmin'])
+  @HttpCode(200)
   logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     return this.auth.logout(req, res);
   }
 
   @Post('logout/admin')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(['admin', 'superadmin'])
+  @HttpCode(200)
   adminLogout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     return this.auth.logout(req, res, 'admin');
   }
@@ -210,5 +220,26 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     return this.withRetryAfter(() => this.auth.adminLogin(body, res), res);
+  }
+
+  //? Verify Token
+  @Post('verify/user')
+  @UseGuards(AuthGuard)
+  @HttpCode(200)
+  async verifyUserToken(
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return { valid: true };
+  }
+
+  //? Verify admin token
+  @Post('verify/admin')
+  @UseGuards(AuthGuard,RolesGuard)
+  @Roles(['admin', 'superadmin'])
+  @HttpCode(200)
+  async verifyAdminToken(
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return { valid: true };
   }
 }

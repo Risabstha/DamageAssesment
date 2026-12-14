@@ -29,6 +29,7 @@ import {
 } from './user.pipes.js';
 import type { AdminUserUpdate, PasswordUpdate } from './user.pipes.js';
 import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
+import { sessionCookies } from '../auth/session.service.js';
 
 @Controller('api/user')
 @UseGuards(AuthGuard, RolesGuard)
@@ -56,6 +57,7 @@ export class UserController {
     };
   }
 
+  //? updates profile for the authenticated user (all roles)
   @Put('update-profile')
   async updateProfile(
     @Req() req: AuthenticatedRequest,
@@ -65,6 +67,7 @@ export class UserController {
     return { message: 'Profile updated successfully' };
   }
 
+  //? updates password for the authenticated user  (all roles)
   @Put('update-password')
   async updatePassword(
     @Req() req: AuthenticatedRequest,
@@ -77,6 +80,27 @@ export class UserController {
       success: true,
       message: 'Password updated successfully. Please sign in again.',
     };
+  }
+
+  @Put('update-profile/admin')
+  @Roles(['admin', 'superadmin'])
+  async updateAdminProfile(
+    @Req() req: AuthenticatedRequest,
+    @Body(ProfileUpdatePipe) input: { username: string },
+  ) {
+    return this.updateProfile(req, input);
+  }
+
+  @Put('update-password/admin')
+  @Roles(['admin', 'superadmin'])
+  async updateAdminPassword(
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+    @Body(PasswordUpdatePipe) input: PasswordUpdate,
+  ) {
+    const result = await this.updatePassword(req, res, input);
+    res.clearCookie(sessionCookies.admin, { path: '/' });
+    return result;
   }
 
   //* Admin endpoints
@@ -117,12 +141,6 @@ export class UserController {
     return this.user.list(req.user.role, pagination, undefined, true);
   }
 
-  @Put(':id/verify')
-  @Roles(['superadmin'])
-  async verify(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    await this.user.verify(id);
-    return { message: 'User verified successfully' };
-  }
 
   //? Superadmin can fetch all user by email, admin can fetch only non-superadmin users by email
   @Get('email')
@@ -130,6 +148,7 @@ export class UserController {
   byEmail(@Req() req: AuthenticatedRequest, @Query('email', UserEmailPipe) email: string) {
     return this.user.byEmail(email, req.user.role);
   }
+
 
   //? Superadmin endpoints
   @Put(':id')
@@ -142,6 +161,12 @@ export class UserController {
     return { success:true, message: 'User updated successfully' };
   } 
  
+  @Put(':id/verify')      //* user status verify
+  @Roles(['superadmin'])
+  async verify(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    await this.user.verify(id);
+    return { message: 'User status verified successfully' };
+  }
 
   @Delete('many')
   @Roles(['superadmin'])

@@ -26,7 +26,7 @@ export type ListedUser = Pick<UserEntity, 'public_id' | 'username' | 'email' | '
 export class UserRepository {
   constructor(
     @InjectRepository(UserEntity)
-    private readonly users: Repository<UserEntity>,
+    private readonly users: Repository<UserEntity>,             //* represents the UserEntity   |||  table name : 'users' - @Entity('users')
     private readonly dataSource: DataSource,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
   ) {}
@@ -35,7 +35,7 @@ export class UserRepository {
   async list(myRole: RoleName, { page, limit }: PaginationInput, searchedRole?: RoleName, verified?: boolean): Promise<[ListedUser[], number]> {
     
     //!  createQueryBuilder('user') = starts a query on users, with alias user. |||   createQueryBuilder() gives you more control over how you construct your database queries.
-    const query = this.users.createQueryBuilder('user') 
+    const query = this.users.createQueryBuilder('user')        //* 'user' is an alias for the user entity/table in this query
       //!  join the user’s role, and call the joined result role
       .innerJoinAndSelect('user.role', 'role')                 //*  joins each user’s role.    ||| 'user.role' refers to the role relationship defined on UserEntity.
                                                                //* 'role' is the alias used to refer to the joined role table, such as role.name
@@ -58,15 +58,15 @@ export class UserRepository {
 
   async findByEmail(email: string, myRole: RoleName) {
     const user = await this.users.findOne({
-      where: {
+      where: { 
         email,
         ...(myRole !== 'superadmin' ? { role: { name: Not('superadmin') } } : {}),
       },
       select: { id: true, public_id: true, username: true, email: true, email_verified: true },
       relations: { role: true },
     });
-    if (!user) throw new NotFoundException('User not found.');
-    return user;
+    // if (!user) throw new NotFoundException('User not found.');            //! Throws an exception if the user is not found instead of null
+    return user;        //* (if no user is found, it will return null instead of throwing an exception)
   }
 
   /*

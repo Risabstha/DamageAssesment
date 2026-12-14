@@ -15,8 +15,6 @@ import type { ListedUser } from './user.repository.js';
 import type { AdminUserUpdate, PasswordUpdate } from './user.pipes.js';
 import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
 
-
-
 /*
   ? QueryBuilder in TypeORM allows you to construct SQL queries programmatically with fine-grained control. When the query is complex, involving multiple conditions, joins, or custom selections, QueryBuilder is preferred over simple repository methods. 
  ! createQueryBuilder() gives you more control over the SQL query. It’s useful for complex conditions, joins, custom selections, and PostgreSQL-specific operations such as ANY(...).
@@ -28,7 +26,6 @@ import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
     * Database-specific SQL: use expressions such as PostgreSQL’s ANY(...).
  */
 
-   
 @Injectable()
 export class UserService {
   constructor(
@@ -81,23 +78,42 @@ export class UserService {
     });
   }
 
-
-  async list(my_role: RoleName, pagination: PaginationInput, searched_role?: RoleName, verified?: boolean) {
-    const [users, total] = await this.repository.list(my_role, pagination, searched_role, verified); //* list is custom method, for fetching users with optional role and verification filters
-    const visibleUsers = my_role === 'superadmin'
-      ? users.map((user) => this.publicUser_superadmin(user))
-      : users.map((user) => this.publicUser(user));
-    return { users: visibleUsers, ...pagination, total, totalPages: Math.ceil(total / pagination.limit) };
+  async list(
+    my_role: RoleName,
+    pagination: PaginationInput,
+    searched_role?: RoleName,
+    verified?: boolean,
+  ) {
+    const [users, total] = await this.repository.list(
+      my_role,
+      pagination,
+      searched_role,
+      verified,
+    ); //* list is custom method, for fetching users with optional role and verification filters
+    const visibleUsers =
+      my_role === 'superadmin'
+        ? users.map((user) => this.publicUser_superadmin(user))
+        : users.map((user) => this.publicUser(user));
+    return {
+      users: visibleUsers,
+      ...pagination,
+      total,
+      totalPages: Math.ceil(total / pagination.limit),
+    };
   }
 
   async byEmail(email: string, myRole: RoleName) {
-    return this.publicUser(await this.repository.findByEmail(email, myRole));
+    const user = await this.repository.findByEmail(email, myRole);
+
+    if (!user) return null;
+
+    return this.publicUser(user);
   }
 
   update(publicId: string, input: AdminUserUpdate) {
     return this.repository.update(publicId, input);
   }
-  
+
   verify(publicId: string) {
     return this.repository.verify(publicId);
   }
@@ -105,8 +121,12 @@ export class UserService {
     return this.repository.deleteMany(publicIds);
   }
 
-
-  private publicUser(user: Pick<ListedUser, 'public_id' | 'username' | 'email' | 'email_verified'>) {
+  private publicUser(
+    user: Pick<
+      ListedUser,
+      'public_id' | 'username' | 'email' | 'email_verified'
+    >,
+  ) {
     return {
       id: user.public_id,
       username: user.username,
@@ -114,7 +134,7 @@ export class UserService {
       email_verified: user.email_verified,
     };
   }
-    private publicUser_superadmin(user: ListedUser) {
+  private publicUser_superadmin(user: ListedUser) {
     return {
       id: user.public_id,
       username: user.username,

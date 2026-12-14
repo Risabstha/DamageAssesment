@@ -35,13 +35,28 @@ describe('AuthGuard', () => {
     expect(req.user).toEqual(user);
   });
 
-  it('rejects an unauthenticated request without attaching a user', async () => {
+  it.each([
+    { roles: undefined, cookie: 'damage_assessment_session' },
+    { roles: ['admin', 'superadmin'], cookie: 'damage_assessment_session_admin' },
+  ])('clears only the relevant cookie for an unauthenticated request', async ({ roles, cookie }) => {
     const req: Partial<AuthenticatedRequest> = {};
+    const res = { clearCookie: vi.fn() };
+    getAllAndOverride.mockReturnValue(roles);
     requireUser.mockRejectedValue(new UnauthorizedException('Please sign in.'));
 
-    await expect(guard.canActivate(new ExecutionContextHost([req])))
+    await expect(guard.canActivate(new ExecutionContextHost([req, res])))
       .rejects.toThrow(UnauthorizedException);
     expect(req.user).toBeUndefined();
+    expect(res.clearCookie).toHaveBeenCalledExactlyOnceWith(cookie, { path: '/' });
+  });
+
+  it('does not clear a cookie when authentication fails for another reason', async () => {
+    const res = { clearCookie: vi.fn() };
+    const error = new Error('Database unavailable');
+    requireUser.mockRejectedValue(error);
+
+    await expect(guard.canActivate(new ExecutionContextHost([{}, res]))).rejects.toBe(error);
+    expect(res.clearCookie).not.toHaveBeenCalled();
   });
 
   it('uses the admin session for admin-only role metadata', async () => {

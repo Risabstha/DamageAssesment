@@ -137,7 +137,7 @@ describe('user rate limits', () => {
     expect(response.headers['ratelimit-policy']).toContain('15');
     expect(response.headers['x-ratelimit-limit']).toBeUndefined();
     await request(app.getHttpServer()).post('/api/auth/forgetPassword').send({ email: 123 }).expect(400);
-    await request(app.getHttpServer()).get('/api/auth/me').expect(200);
+    await request(app.getHttpServer()).get('/api/user/me').expect(200);
   });
 
   it('shares the forgot-password bucket across all four routes and resets at expiry', async () => {
@@ -323,6 +323,6 @@ describe('user rate limits', () => {
     vi.spyOn(store.client, 'eval').mockRejectedValueOnce(new Error('Test Redis failure.'));
     const response = await request(app.getHttpServer()).post('/api/auth/register').send({}).expect(503);
     expect(response.body.message).toContain('Rate limiting is unavailable');
-    await request(app.getHttpServer()).get('/api/auth/me').expect(200);
+    await request(app.getHttpServer()).get('/api/user/me').expect(200);
   });
 });

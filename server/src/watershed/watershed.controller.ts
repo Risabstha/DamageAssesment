@@ -193,7 +193,6 @@ export class WatershedController {
   adminReports(@Req() req: AuthenticatedRequest, @Param(LimitedPaginationParamsPipe) pagination: HistoryInput) {
     return this.reports.adminList(req.user.role, pagination);
   }
-          //* in admin control panel - add option to view result in detail page
   @Get('admin/reports/by-email/:page/:limit')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(['admin', 'superadmin'])
@@ -203,6 +202,16 @@ export class WatershedController {
     @Query('email', UserEmailPipe) email: string,
   ) {
     return this.reports.adminList(req.user.role, pagination, email);
+  }
+
+  @Get('admin/report/:id')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(['admin', 'superadmin'])
+  adminDetail(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.reports.adminDetail(req.user.role, id);
   }
 
   @Delete('admin/reports/many')

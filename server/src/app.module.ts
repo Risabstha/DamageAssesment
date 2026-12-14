@@ -8,9 +8,10 @@ import { UserModule } from './user/user.module.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import { StationModule } from './station/station.module.js';
 import { LoggerMiddleware } from './common/middleware/logger/logger.middleware.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), DatabaseModule, WatershedModule, AuthModule, UserModule, StationModule],
+  imports: [ScheduleModule.forRoot(), DatabaseModule, WatershedModule, AuthModule, UserModule, StationModule, DashboardModule],
   controllers: [AppController],
   providers: [AppService, LoggerMiddleware],
 })
