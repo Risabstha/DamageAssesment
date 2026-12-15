@@ -15,6 +15,7 @@ interface AdminReportRow {
   name: string;
   area_km2: number;
   created_at: Date;
+  updated_at: Date;
 }
 
 /*
@@ -57,6 +58,7 @@ export class ReportsService {
         name: report.name || `Report #${report.id}`,
         area_km2: report.area_km2,
         created_at: this.createdAt(report),
+        
       })),
       page,
       limit,
@@ -76,7 +78,8 @@ export class ReportsService {
       // .addSelect('report.geometry', 'geometry')
       // .addSelect('report.results', 'results')
       .addSelect('report.area_km2', 'area_km2')
-      .addSelect('report.created_at', 'created_at');
+      .addSelect('report.created_at', 'created_at')
+      .addSelect('report.updated_at', 'updated_at');
     if (email !== undefined) query.andWhere('owner.email = :email', { email });       //* addWhere adds condition , if email is incorrect return an empty list of reports
     const total = await query.getCount();                                             //*  executes a count query
     const rows = await query.orderBy('report.id', 'DESC')
@@ -87,6 +90,7 @@ export class ReportsService {
         name: row.name || `Report #${row.internal_id}`,
         area_km2: row.area_km2,
         created_at: this.createdAt(row),
+        updated_at: this.updatedAt(row),
       })),
       page, limit, total, totalPages: Math.ceil(total / limit),
     };
@@ -111,6 +115,7 @@ export class ReportsService {
       name: row.name || `Report #${row.internal_id}`,
       geometry: row.geometry, results: row.results, area_km2: row.area_km2,
       created_at: this.createdAt(row),
+      updated_at: this.updatedAt(row),
     };
   }
 
@@ -159,6 +164,7 @@ export class ReportsService {
       results: report.results,
       area_km2: report.area_km2,
       created_at: this.createdAt(report),
+      updated_at: this.updatedAt(report),
     };
   }
 
@@ -182,5 +188,8 @@ export class ReportsService {
 
   private createdAt(report: Pick<ReportEntity, 'created_at'>) {
     return report.created_at.toISOString().slice(0, 19).replace('T', ' ');
+  }
+  private updatedAt(report: Pick<ReportEntity, 'updated_at'>) {
+    return report.updated_at.toISOString().slice(0, 19).replace('T', ' ');
   }
 }

@@ -57,7 +57,7 @@ export class AuthRepository {
       if (adminOnly) {
         const role = await manager.getRepository(RoleEntity).findOneByOrFail({ role_id: user.role_id });
         if (role.name !== 'admin' && role.name !== 'superadmin')
-          throw new ForbiddenException('Admin access required.');
+          throw new ForbiddenException('Admin access required.');       //* status 403
         roleName = role.name;
       }
       await this.insertSession({ ...sessionData, user_id: userId }, manager);

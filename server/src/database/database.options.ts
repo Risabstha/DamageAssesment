@@ -13,7 +13,11 @@ import { AddUserPublicId1796017800000 } from './migrations/1796017800000-add-use
 import { AddEmailVerification1796018400000 } from './migrations/1796018400000-add-email-verification.js';
 import { AddReportPublicId1796019000000 } from './migrations/1796019000000-add-report-public-id.js';
 import { AllowAnonymousReports1796019600000 } from './migrations/1796019600000-allow-anonymous-reports.js';
+import { CreatedAndUpdatedTimestamp1680000000000 } from './migrations/created-and-updated-timestamp.js';
 
+
+
+//?
 export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptions, { type: 'postgres' }> {
   for (const key of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) {
     if (!env[key]) throw new Error(`Missing PostgreSQL configuration: ${key}.`);
@@ -40,6 +44,7 @@ export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptio
       AddEmailVerification1796018400000,
       AddReportPublicId1796019000000,
       AllowAnonymousReports1796019600000,
+      CreatedAndUpdatedTimestamp1680000000000,
     ],
     migrationsRun: true,
     synchronize: false,

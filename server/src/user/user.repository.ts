@@ -18,7 +18,7 @@ import { normalizeEmail } from '../auth/auth.validation.js';
 import type { AdminUserUpdate } from './user.pipes.js';
 import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
 
-export type ListedUser = Pick<UserEntity, 'public_id' | 'username' | 'email' | 'email_verified'> & {
+export type ListedUser = Pick<UserEntity, 'public_id' | 'username' | 'email' | 'email_verified' | 'created_at' | 'updated_at'> & {
   role: Pick<RoleEntity, 'name'>;
 };
 
@@ -39,7 +39,7 @@ export class UserRepository {
       //!  join the user’s role, and call the joined result role
       .innerJoinAndSelect('user.role', 'role')                 //*  joins each user’s role.    ||| 'user.role' refers to the role relationship defined on UserEntity.
                                                                //* 'role' is the alias used to refer to the joined role table, such as role.name
-      .select(['user.id', 'user.public_id', 'user.username', 'user.email', 'user.email_verified', 'role.name'])  //*  chooses the fields to fetch.
+      .select(['user.id', 'user.public_id', 'user.username', 'user.email', 'user.email_verified', 'role.name', 'user.created_at', 'user.updated_at'])  //*  chooses the fields to fetch.
       .orderBy('user.id', 'ASC')                               //*  orders users by their ID in ascending order.
       .skip((page - 1) * limit)                                //*  skips users from previous pages.
       .take(limit);                                            //*  returns at most limit users.
@@ -62,7 +62,7 @@ export class UserRepository {
         email,
         ...(myRole !== 'superadmin' ? { role: { name: Not('superadmin') } } : {}),
       },
-      select: { id: true, public_id: true, username: true, email: true, email_verified: true },
+      select: { id: true, public_id: true, username: true, email: true, email_verified: true, role: true, created_at: true, updated_at: true },
       relations: { role: true },
     });
     // if (!user) throw new NotFoundException('User not found.');            //! Throws an exception if the user is not found instead of null

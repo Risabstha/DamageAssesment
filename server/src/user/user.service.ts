@@ -124,7 +124,7 @@ export class UserService {
   private publicUser(
     user: Pick<
       ListedUser,
-      'public_id' | 'username' | 'email' | 'email_verified'
+      'public_id' | 'username' | 'email' | 'email_verified' | 'role' | 'created_at' | 'updated_at'
     >,
   ) {
     return {
@@ -132,6 +132,9 @@ export class UserService {
       username: user.username,
       email: user.email,
       email_verified: user.email_verified,
+      role: user.role.name,
+      created_at: this.createdAt(user),     //* function that takes created_at from user
+      updated_at: this.updatedAt(user),
     };
   }
   private publicUser_superadmin(user: ListedUser) {
@@ -141,6 +144,8 @@ export class UserService {
       email: user.email,
       email_verified: user.email_verified,
       role: user.role.name,
+      created_at: this.createdAt(user),
+      updated_at: this.updatedAt(user),
     };
   }
 
@@ -155,4 +160,12 @@ export class UserService {
         429,
       );
   }
+
+    private createdAt(report: Pick<UserEntity, 'created_at'>) {
+      return report.created_at.toISOString().slice(0, 19).replace('T', ' ');
+    }
+    private updatedAt(report: Pick<UserEntity, 'updated_at'>) {
+      return report.updated_at.toISOString().slice(0, 19).replace('T', ' ');
+    }
+
 }

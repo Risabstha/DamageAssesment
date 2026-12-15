@@ -26,11 +26,27 @@ interface IpPolicy {
   skipSuccessfulRequests: boolean;
 }
 
+
+/*
+ ? Account based Rate limiting  ( login , update password , email verification , forget password, etc)
+    * These are called in service layer to enforce account-based rate limiting
+
+ ? Ip based Rate limiting
+    * These are called in middleware layer to enforce IP-based rate limiting
+ */
+
 //? Rate limit for user login attempts based on IP address
 //? Failed attempts counter only reset after 10 minutes not even after sucessfull login
 //? Sucessfull login doesn't count towards the rate limit
 export const userLoginRateLimiter: IpPolicy = {
   name: 'user-login',
+  windowMs: 300_000, //* 5 minutes
+  limit: 20,
+  skipSuccessfulRequests: true, //* Sucessfull login doesn't count towards the rate limit
+};
+
+export const adminLoginRateLimiter: IpPolicy = {
+  name: 'admin-login',
   windowMs: 300_000, //* 5 minutes
   limit: 20,
   skipSuccessfulRequests: true, //* Sucessfull login doesn't count towards the rate limit
@@ -428,6 +444,7 @@ class RedisIpStore implements Store {
 export class RateLimitMiddleware implements NestMiddleware {        //* This means your class must implement the NestJS middleware contract, specifically the use() method.
   private readonly logger = new Logger(RateLimitMiddleware.name);   //* Creates a NestJS logger. RateLimitMiddleware.name: Uses the class name as the logger context.
   readonly userLoginRateLimiter: RateLimitRequestHandler;
+  readonly adminLoginRateLimiter: RateLimitRequestHandler;
   readonly userRegisterRateLimiter: RateLimitRequestHandler;
   readonly userForgetPasswordRateLimiter: RateLimitRequestHandler;  //* These properties hold five different rate-limiter middleware functions.
   readonly userVerifyEmailRateLimiter: RateLimitRequestHandler;
@@ -440,6 +457,10 @@ export class RateLimitMiddleware implements NestMiddleware {        //* This mea
     this.userLoginRateLimiter = this.createLimiter(       //* This calls your private createLimiter() method. It passes two arguments:
       service,                                            //* The injected Redis-related service.
       userLoginRateLimiter,                               //* The rate-limiting policy for user login.
+    );
+    this.adminLoginRateLimiter = this.createLimiter(
+      service,
+      adminLoginRateLimiter,
     );
     this.userRegisterRateLimiter = this.createLimiter(
       service,
@@ -460,6 +481,7 @@ export class RateLimitMiddleware implements NestMiddleware {        //* This mea
 
     this.routeLimiters = {
       '/api/auth/login': this.userLoginRateLimiter,
+      '/api/auth/login/admin': this.adminLoginRateLimiter,
       '/api/auth/register': this.userRegisterRateLimiter,
       '/api/auth/verify-email': this.userVerifyEmailRateLimiter,
       '/api/auth/resend-verification': this.userResendVerificationRateLimiter,
@@ -523,7 +545,7 @@ export class RateLimitMiddleware implements NestMiddleware {        //* This mea
         this.logger.warn(`${policy.name} rate limit exceeded.`);
         const retryAfterSeconds = Number(res.getHeader('Retry-After'));
         const message =
-          'Too many attempts. Please try again after the rate-limit window resets.';
+          'Too many attempts. Please try again after the 5 minutes.';
         res
           .status(429)
           .json({ success: false, message, error: message, retryAfterSeconds });

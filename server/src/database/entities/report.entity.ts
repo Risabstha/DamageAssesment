@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity('reports')
 export class ReportEntity {
@@ -23,6 +23,12 @@ export class ReportEntity {
   @Column({ type: 'double precision' })
   area_km2: number;
 
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updated_at: Date;
+
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
+
 }
+
+

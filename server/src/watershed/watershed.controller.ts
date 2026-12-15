@@ -193,6 +193,7 @@ export class WatershedController {
   adminReports(@Req() req: AuthenticatedRequest, @Param(LimitedPaginationParamsPipe) pagination: HistoryInput) {
     return this.reports.adminList(req.user.role, pagination);
   }
+  
   @Get('admin/reports/by-email/:page/:limit')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(['admin', 'superadmin'])
@@ -221,6 +222,7 @@ export class WatershedController {
     return this.reports.adminDeleteMany(ids);
   }
 
+  //? Not used right Now
   @Delete('admin/reports/all')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(['superadmin'])
