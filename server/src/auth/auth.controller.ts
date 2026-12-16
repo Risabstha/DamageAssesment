@@ -41,23 +41,16 @@ export class AuthController {
     private readonly emailVerification: EmailVerificationService,
   ) {}
 
-  @Get('me')
+  @Get('me')                      //* It checks if the user has valid session if not sends "null" instead of 403
   async me(@Req() req: Request) {
     const user = await this.auth.current(req); //* req contains the HTTPonly cookie with the authentication token
     return {
-      id: user?.public_id ?? null, //* send public_id as id
+      id: user?.public_id ?? null,      //* send public_id as id
       username: user?.username ?? null, //* client uses username for display purposes
       email: user?.email ?? null,
     };
   }
 
-  @Get('me/admin')
-  async adminMe(@Req() req: Request) {
-    const user = await this.auth.current(req, 'admin');
-    if (!user || (user.role !== 'admin' && user.role !== 'superadmin'))
-      return { id: null, username: null, email: null, role: null };
-    return { id: user.public_id, username: user.username, email: user.email, role: user.role };
-  }
 
   /*
   ? @Res({ passthrough: true }):- It lets you use native Express response features while retaining NestJS's automatic response handling.

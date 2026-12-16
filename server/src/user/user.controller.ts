@@ -37,7 +37,7 @@ export class UserController {
   constructor(private readonly user: UserService) {}
 
   //* User endpoints
-  @Get('me')
+  @Get('me')        //* Auth Guards sends 403 Please signin if not authenticated
   async me(@Req() req: AuthenticatedRequest) {
     return {
       id: req.user.public_id,
