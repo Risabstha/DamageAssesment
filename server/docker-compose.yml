@@ -11,6 +11,9 @@ services:
       - .:/app
       - /app/node_modules
       - "${WATERSHED_DATA_HOST_DIR:-../../upload/DamageAssesment/data}:/data/watershed:ro"
+      - type: bind
+        source: "${UPLOADS_PATH:-../../upload/DamageAssesment/uploads}"
+        target: /data/uploads
     command: pnpm run start:dev
     depends_on:
       redis:
@@ -24,6 +27,7 @@ services:
       REDIS_PORT: "${DOCKER_REDIS_PORT:-6379}"
       CHOKIDAR_USEPOLLING: "true"
       WATERSHED_DATA_DIR: /data/watershed
+      UPLOADS_PATH: /data/uploads
 
 
       # docker compose up --build 

@@ -107,6 +107,7 @@ export class ReportsService {
       .addSelect('report.results', 'results')
       .addSelect('report.area_km2', 'area_km2')
       .addSelect('report.created_at', 'created_at')
+      .addSelect('report.updated_at', 'updated_at')
       .andWhere('report.public_id = :id', { id })
       .getRawOne<AdminReportRow & { geometry: unknown; results: unknown }>();
     if (!row) throw new NotFoundException('Report not found.');

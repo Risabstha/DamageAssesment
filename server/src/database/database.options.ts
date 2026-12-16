@@ -4,6 +4,7 @@ import { SessionEntity } from './entities/session.entity.js';
 import { UserEntity } from './entities/user.entity.js';
 import { RoleEntity } from './entities/role.entity.js';
 import { EmailVerificationTokenEntity } from './entities/email-verification-token.entity.js';
+import { FloodExtentEntity } from './entities/flood_extent.entity.js';
 import { CreateAccountsAndReports1796011200000 } from './migrations/1796011200000-create-accounts-and-reports.js';
 import { CreateRoles1796012400000 } from './migrations/1796012400000-create-roles.js';
 import { AddPasswordVersion1796016000000 } from './migrations/1796016000000-add-password-version.js';
@@ -14,6 +15,10 @@ import { AddEmailVerification1796018400000 } from './migrations/1796018400000-ad
 import { AddReportPublicId1796019000000 } from './migrations/1796019000000-add-report-public-id.js';
 import { AllowAnonymousReports1796019600000 } from './migrations/1796019600000-allow-anonymous-reports.js';
 import { CreatedAndUpdatedTimestamp1680000000000 } from './migrations/created-and-updated-timestamp.js';
+import { CreateFloodExtents1796020200000 } from './migrations/1796020200000-create-flood-extents.js';
+import { AllowLongFloodImagePaths1796020800000 } from './migrations/1796020800000-allow-long-flood-image-paths.js';
+import { AddFloodPreviewUrl1796021400000 } from './migrations/1796021400000-add-flood-preview-url.js';
+import { AddFloodInputSources1796022000000 } from './migrations/1796022000000-add-flood-input-sources.js';
 
 
 
@@ -33,7 +38,7 @@ export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptio
     username: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
-    entities: [UserEntity, SessionEntity, ReportEntity, RoleEntity, EmailVerificationTokenEntity],
+    entities: [UserEntity, SessionEntity, ReportEntity, RoleEntity, EmailVerificationTokenEntity, FloodExtentEntity],
     migrations: [
       CreateAccountsAndReports1796011200000,
       CreateRoles1796012400000,
@@ -45,6 +50,10 @@ export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptio
       AddReportPublicId1796019000000,
       AllowAnonymousReports1796019600000,
       CreatedAndUpdatedTimestamp1680000000000,
+      CreateFloodExtents1796020200000,
+      AllowLongFloodImagePaths1796020800000,
+      AddFloodPreviewUrl1796021400000,
+      AddFloodInputSources1796022000000,
     ],
     migrationsRun: true,
     synchronize: false,
