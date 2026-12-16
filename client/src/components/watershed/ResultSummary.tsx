@@ -4,7 +4,7 @@ import Button from "../common/Button";
 type Props = {
   results: Results;
   user: string | null;
-  reportId: number | null;
+  reportId: string | null;
   busy: boolean;
   onSave: () => void;
   onPreview: () => void;

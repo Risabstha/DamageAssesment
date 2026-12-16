@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Report } from "../../types/watershed";
 import Button from "../common/Button";
-import AuthModal from "./AuthModal";
+import AuthModal from "../../Auth/AuthModal";
+import type { User } from "../../api/Auth/UserAuthApi";
 
 type Props = {
   user: string | null;
@@ -10,11 +11,11 @@ type Props = {
   totalPages: number;
   busy: boolean;
   onPageChange: (page: number) => void;
-  onAuthenticated: (username: string) => void;
+  onAuthenticated: (user: User) => void;
   onLogout: () => void;
-  onOpen: (id: number) => void;
+  onOpen: (id: string) => void;
   onRename: (report: Report) => void;
-  onDelete: (id: number) => void;
+  onDelete: (id: string) => void;
 };
 
 export default function SavedReports({
@@ -43,7 +44,12 @@ export default function SavedReports({
             <p>
               Signed in as <strong>{user}</strong>
             </p>
-            <Button variant="primary" size="small" disabled={busy} onClick={onLogout}>
+            <Button
+              variant="primary"
+              size="small"
+              disabled={busy}
+              onClick={onLogout}
+            >
               Sign out
             </Button>
           </div>
@@ -54,7 +60,11 @@ export default function SavedReports({
                 className="flex items-center justify-between gap-2 border-b border-[#e3ecee] py-2 text-[.8rem]"
                 key={report.id}
               >
-                <Button variant="link" disabled={busy} onClick={() => onOpen(report.id)}>
+                <Button
+                  variant="link"
+                  disabled={busy}
+                  onClick={() => onOpen(report.id)}
+                >
                   {report.name}
                   <span className="mt-1 block text-[.75rem] text-[#71858b]">
                     {report.area_km2} km² · {report.created_at}
@@ -86,14 +96,27 @@ export default function SavedReports({
             </p>
           )}
           {totalPages > 0 && (
-            <nav aria-label="Report history pages" className="mt-3 flex items-center justify-between gap-2 text-[.8rem]">
-              <Button variant="secondary" size="small" disabled={busy || page <= 1}
-                onClick={() => onPageChange(page - 1)}>
+            <nav
+              aria-label="Report history pages"
+              className="mt-3 flex items-center justify-between gap-2 text-[.8rem]"
+            >
+              <Button
+                variant="secondary"
+                size="small"
+                disabled={busy || page <= 1}
+                onClick={() => onPageChange(page - 1)}
+              >
                 Previous
               </Button>
-              <span aria-live="polite">Page {page} of {totalPages}</span>
-              <Button variant="secondary" size="small" disabled={busy || page >= totalPages}
-                onClick={() => onPageChange(page + 1)}>
+              <span aria-live="polite">
+                Page {page} of {totalPages}
+              </span>
+              <Button
+                variant="secondary"
+                size="small"
+                disabled={busy || page >= totalPages}
+                onClick={() => onPageChange(page + 1)}
+              >
                 Next
               </Button>
             </nav>
@@ -105,12 +128,28 @@ export default function SavedReports({
             Sign in to save reports.
           </p>
           <div className="flex items-center justify-between gap-2 [&_button]:flex-1">
-            <Button disabled={busy} onClick={() => setAuthView("login")}>Sign in</Button>
-            <Button disabled={busy} onClick={() => setAuthView("register")}>Create account</Button>
+            <Button disabled={busy} onClick={() => setAuthView("login")}>
+              Sign in
+            </Button>
+            <Button disabled={busy} onClick={() => setAuthView("register")}>
+              Create account
+            </Button>
           </div>
         </>
       )}
-      {authView && <AuthModal initialView={authView} onAuthenticated={onAuthenticated} onClose={() => setAuthView(null)} />}
+      {/*
+        1. authView starts as null, so the popup isn’t rendered.
+        2. Clicking Sign in calls setAuthView("login").
+        3. React re-renders, and authView && <AuthModal ... /> displays the modal with initialView="login".
+        4. Inside AuthModal, showModal() opens the HTML dialog.
+      */}
+      {authView && (
+        <AuthModal
+          initialView={authView}
+          onAuthenticated={onAuthenticated}
+          onClose={() => setAuthView(null)}
+        />
+      )}
     </section>
   );
 }

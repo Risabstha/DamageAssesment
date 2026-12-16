@@ -18,7 +18,7 @@ type Props = {
   printError: string;
 };
 
-function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
+export function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
   geometry: Geometry;
   overlay: Results["lulc_overlay"];
   baseMap: BaseMap;

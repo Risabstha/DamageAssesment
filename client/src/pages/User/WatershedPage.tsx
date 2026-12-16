@@ -1,23 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage } from "../api/Api";
-import * as authApi from "../api/AuthApi";
-import * as watershedApi from "../api/WatershedApi";
-import BoundaryControls from "../components/watershed/BoundaryControls";
-import ResultSummary from "../components/watershed/ResultSummary";
-import ReportPreview from "../components/watershed/ReportPreview";
-import AuthModal from "../components/watershed/AuthModal";
-import SavedReports from "../components/watershed/SavedReports";
-import Map from "../components/watershed/Map";
-import type { MapHandle } from "../components/watershed/Map";
-import WatershedLayout from "../layouts/watershed/WatershedLayout";
+import { errorMessage } from "../../api/Api";
+import * as authApi from "../../api/Auth/UserAuthApi";
+import * as watershedApi from "../../api/watershed/WatershedApi";
+import BoundaryControls from "../../components/watershed/BoundaryControls";
+import ResultSummary from "../../components/watershed/ResultSummary";
+import ReportPreview from "../../components/watershed/ReportPreview";
+import AuthModal from "../../Auth/AuthModal";
+import SavedReports from "../../components/watershed/SavedReports";
+import Map from "../../components/watershed/Map";
+import type { MapHandle } from "../../components/watershed/Map";
+import WatershedLayout from "../../layouts/watershed/WatershedLayout";
 import type {
   Geometry,
   MapLayers,
   Report,
   ReportHistory,
   Results,
-} from "../types/watershed";
-import type { BaseMap } from "../utils/watershed/baseMap";
+} from "../../types/watershed";
+import type { BaseMap } from "../../utils/watershed/baseMap";
 import { toast } from "react-toastify";
 
 const REPORTS_PER_PAGE = 10;
@@ -46,11 +46,11 @@ export default function WatershedPage() {
   const busyRef = useRef(false);
   const [name, setName] = useState("");
   const [results, setResults] = useState<Results | null>(null);
-  const [reportId, setReportId] = useState<number | null>(null);
+  const [reportId, setReportId] = useState<string | null>(null);
   const [history, setHistory] = useState<ReportHistory>(EMPTY_HISTORY);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [sessionLoading, setSessionLoading] = useState(true);
-  const [user, setUser] = useState<string | null>(null);
+  const [user, setUser] = useState<authApi.User | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -61,6 +61,15 @@ export default function WatershedPage() {
   const [layers, setLayers] = useState<MapLayers | null>(null);
   const [layersLoading, setLayersLoading] = useState(false);
   const layersRequest = useRef(0); //* identifies the latest analysis so a slower, older layers response is ignored
+
+  //? Toast message on error
+  // Fire the toast whenever `message` changes — never during render
+  useEffect(() => {
+    if (message) {
+      toast.error(message, { position: "top-right", autoClose: 4000 });
+    }
+  }, [message]);
+
 
   //? building footprints and ward boundaries belong to one analysis, so they are removed whenever its results are
   const clearLayers = useCallback(() => {
@@ -125,7 +134,11 @@ export default function WatershedPage() {
         );
       }
       if (nextHistory.total === 0) nextHistory = EMPTY_HISTORY;
-      setUser(session.username);
+      setUser(
+        session.id === null
+          ? null
+          : { username: session.username, email: session.email },
+      );
       setHistory(nextHistory);
     } finally {
       setHistoryBusy(false);
@@ -143,23 +156,37 @@ export default function WatershedPage() {
 
   useEffect(() => {
     let active = true;
-    void authApi
-      .getSession()
-      .then(async (session) => {
+
+    const loadSession = async () => {
+      try {
+        const session = await authApi.getSession();
+
         const history = session.username
           ? await watershedApi.getReports(1, REPORTS_PER_PAGE)
           : EMPTY_HISTORY;
+
         if (active) {
-          setUser(session.username);
+          setUser(
+            session.id === null
+              ? null
+              : { username: session.username, email: session.email },
+          );
+
           setHistory(history);
         }
-      })
-      .catch((error: unknown) => {
-        if (active) setMessage(errorMessage(error, "Could not load session."));
-      })
-      .finally(() => {
-        if (active) setSessionLoading(false);
-      });
+      } catch (error: unknown) {
+        if (active) {
+          setMessage(errorMessage(error, "Could not load session."));
+        }
+      } finally {
+        if (active) {
+          setSessionLoading(false);
+        }
+      }
+    };
+
+    void loadSession();
+
     return () => {
       active = false;
     };
@@ -176,6 +203,7 @@ export default function WatershedPage() {
     setMessage("");
   }
 
+  // after file is selected auto upload to server for conversion to geometries
   async function selectFile(selected: File | undefined) {
     if (!selected || busyRef.current) return;
     setMessage("");
@@ -260,7 +288,7 @@ export default function WatershedPage() {
       const data = await watershedApi.analyzeWatershed(boundary); //* sends GeoJson with geometry and name
       showGeometry(data.geometry);
       setResults(data.results);
-      setReportId(data.report_id);
+      setReportId(data.report_public_id);
       setLayers(data.layers);
       if (user) await refresh();
     } catch (error) {
@@ -271,9 +299,9 @@ export default function WatershedPage() {
     }
   }
 
-  function authenticated(username: string) {
+  function authenticated(user: authApi.User) {
     setMessage("");
-    setUser(username);
+    setUser(user);
     setHistory(EMPTY_HISTORY);
     void refresh().catch((error: unknown) => {
       setMessage(
@@ -291,15 +319,18 @@ export default function WatershedPage() {
     setPreviewOpen(false);
     try {
       await authApi.logout();
+      // Clear local state immediately — don't wait for the network
+      setUser(null);
+      setHistory(EMPTY_HISTORY);
       clearBoundary();
       setName("");
-      await refresh();
+      // await refresh();
     } catch (error) {
       setMessage(errorMessage(error, "Could not sign out."));
     }
   }
 
-  async function getSavedReport(id: number) {
+  async function getSavedReport(id: string) {
     try {
       const report = await watershedApi.getReport(id);
       setName(report.name);
@@ -314,25 +345,34 @@ export default function WatershedPage() {
       clearLayers();
       const request = layersRequest.current;
       setLayersLoading(true);
-      void watershedApi
-        .getReportLayers(id)
-        .catch((error: unknown): MapLayers => {
-          const failure = {
-            error: errorMessage(error, "Could not load map layers."),
-          };
-          return { buildings: failure, wards: failure };
-        })
-        .then((reportLayers) => {
-          if (layersRequest.current !== request) return;
-          setLayers(reportLayers);
-          setLayersLoading(false);
+      try {
+        const reportLayers = await watershedApi.getReportLayers(id);
+
+        if (layersRequest.current !== request) return;
+
+        setLayers(reportLayers);
+      } catch (error: unknown) {
+        if (layersRequest.current !== request) return;
+
+        const failure = {
+          error: errorMessage(error, "Could not load map layers."),
+        };
+
+        setLayers({
+          buildings: failure,
+          wards: failure,
         });
-    } catch (error) {
+      } finally {
+        if (layersRequest.current === request) {
+          setLayersLoading(false);
+        }
+      }
+    } catch (error: unknown) {
       setMessage(errorMessage(error, "Could not open report."));
     }
   }
 
-  async function deleteReport(id: number) {
+  async function deleteReport(id: string) {
     if (!window.confirm("Delete this report?")) return;
     setHistoryBusy(true);
     try {
@@ -365,22 +405,27 @@ export default function WatershedPage() {
   async function checkPreviewSession(print: boolean) {
     if (!user || previewChecking) return;
     if (!print)
-      previewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      previewTrigger.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
     const request = ++previewRequest.current;
     setPreviewChecking(true);
     setPreviewError("");
     try {
       const session = await authApi.getSession();
       if (request !== previewRequest.current) return;
-      if (!session.username) {
+      if (session.id === null) {
         setUser(null);
         setHistory(EMPTY_HISTORY);
         setPreviewOpen(false);
-        setMessage("Your session has expired. Sign in to preview or print reports.");
+        setMessage(
+          "Your session has expired. Sign in to preview or print reports.",
+        );
         setPreviewAuthOpen(true);
         return;
       }
-      setUser(session.username);
+      setUser({ username: session.username, email: session.email });
       if (print) window.print();
       else setPreviewOpen(true);
     } catch (error) {
@@ -394,7 +439,10 @@ export default function WatershedPage() {
   }
 
   function openPreview() {
-    previewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previewTrigger.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     if (!user) {
       setMessage("");
       setPreviewAuthOpen(true);
@@ -406,7 +454,7 @@ export default function WatershedPage() {
   return (
     <>
       <div
-        className={previewOpen || !user ? "print:hidden" : undefined}
+        className={`${previewOpen || !user ? "print:hidden" : undefined} bg-white `}
         inert={previewOpen}
       >
         <WatershedLayout
@@ -417,7 +465,7 @@ export default function WatershedPage() {
                 busy={busy} //* whether an analysis is in progress
                 name={name} //* name of the report initially empty if new
                 onNameChange={setName} //* called when the report name changes and updates setName state
-                onFile={(selected) => void selectFile(selected)} //* called when a polygon file is selected
+                onFile={(selected) => void selectFile(selected)} //* called when a polygon file is selected and sends to server for file to geometry
                 onClear={clearBoundary} //* called to clear the polygon from the map
                 onRemove={(index) => {
                   setMessage("");
@@ -434,16 +482,12 @@ export default function WatershedPage() {
                   className="mt-2 mb-3 border-b mx-2 rounded-md bg-[#fff1ef] p-2.5 text-[.87rem] leading-[1.5] text-[#a33432] [overflow-wrap:anywhere]"
                 >
                   {message}
-                  {toast.error(message, {
-                    position: "top-right",
-                    autoClose: 4000,
-                  })}
                 </p>
               )}
               {results && (
                 <ResultSummary
                   results={results}
-                  user={user}
+                  user={user?.username ?? null}
                   reportId={reportId}
                   busy={busy || sessionLoading || previewChecking}
                   onSave={() => void analyze()}
@@ -452,7 +496,7 @@ export default function WatershedPage() {
               )}
 
               <SavedReports
-                user={user}
+                user={user?.username ?? null}
                 reports={history.reports}
                 page={history.page}
                 totalPages={history.totalPages}
@@ -478,13 +522,17 @@ export default function WatershedPage() {
           />
         </WatershedLayout>
       </div>
-      {!user && <p className="hidden print:block">Sign in to preview or print reports.</p>}
+      {!user && (
+        <p className="hidden print:block">
+          Sign in to preview or print reports.
+        </p>
+      )}
       {previewAuthOpen && (
         <AuthModal
           initialView="login"
           onClose={() => setPreviewAuthOpen(false)}
-          onAuthenticated={(username) => {
-            authenticated(username);
+          onAuthenticated={(user) => {
+            authenticated(user); //* after user sucessfully login : setUser is updated with username and user details
             setPreviewError("");
             setPreviewOpen(true);
           }}

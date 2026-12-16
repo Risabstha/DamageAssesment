@@ -1,4 +1,4 @@
-import type { HydrologyStation } from "../../api/HydrologyStationsApi";
+import type { HydrologyStation } from "../../api/Station/HydrologyStationsApi";
 
 type Props = {
   station: HydrologyStation;

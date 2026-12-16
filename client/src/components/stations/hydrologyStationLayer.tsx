@@ -1,9 +1,9 @@
 import L from "leaflet";
-import { getHydrologyStations } from "../../api/HydrologyStationsApi";
+import { getHydrologyStations } from "../../api/Station/HydrologyStationsApi";
 import type {
   HydrologyStation,
   HydrologyStationsResponse,
-} from "../../api/HydrologyStationsApi";
+} from "../../api/Station/HydrologyStationsApi";
 import { errorMessage } from "../../api/Api";
 
 export type StationLayerState = {
@@ -75,18 +75,23 @@ export function createHydrologyStationLayer(
     }
     entry.overlay.setLatLng(entry.marker.getLatLng()).openOn(map);
     const container = entry.overlay.getElement();
-    container?.setAttribute("role", pin || pinned === entry ? "dialog" : "tooltip");
+    container?.setAttribute(
+      "role",
+      pin || pinned === entry ? "dialog" : "tooltip",
+    );
     container?.setAttribute("aria-label", entry.station.station_name);
     if (pin && container) {
       const bounds = container.getBoundingClientRect();
       const mapBounds = map.getContainer().getBoundingClientRect();
       const padding = 8;
-      const x = bounds.left < mapBounds.left + padding
-        ? bounds.left - mapBounds.left - padding
-        : Math.max(0, bounds.right - mapBounds.right + padding);
-      const y = bounds.top < mapBounds.top + padding
-        ? bounds.top - mapBounds.top - padding
-        : Math.max(0, bounds.bottom - mapBounds.bottom + padding);
+      const x =
+        bounds.left < mapBounds.left + padding
+          ? bounds.left - mapBounds.left - padding
+          : Math.max(0, bounds.right - mapBounds.right + padding);
+      const y =
+        bounds.top < mapBounds.top + padding
+          ? bounds.top - mapBounds.top - padding
+          : Math.max(0, bounds.bottom - mapBounds.bottom + padding);
       if (x || y) map.panBy([x, y]);
     }
     if (focusClose) entry.closeButton.focus();
@@ -198,33 +203,43 @@ export function createHydrologyStationLayer(
     onDetailsChange(details);
   }
 
-  function refresh() {
+  async function refresh() {
     if (disposed || controller) return;
+
     if (timer !== null) clearTimeout(timer);
     timer = null;
+
     const request = new AbortController();
     controller = request;
-    void getHydrologyStations(request.signal)
-      .then((data) => {
-        if (disposed || request.signal.aborted) return;
-        render(data);
-        const missing = data.stations.length < data.expected_station_count;
-        error = data.failed_station_ids.length > 0 || missing;
-        message = error
-          ? `Some station data is unavailable or stale (${data.stations.length}/${data.expected_station_count} available).`
-          : "";
-      })
-      .catch((failure: unknown) => {
-        if (disposed || request.signal.aborted) return;
-        error = true;
-        message = errorMessage(failure, "Could not load hydrology stations.");
-      })
-      .finally(() => {
-        if (disposed || request.signal.aborted) return;
-        controller = null;
-        notify();
-        timer = setTimeout(refresh, error ? 10_000 : 60_000);
-      });
+
+    try {
+      const data = await getHydrologyStations(request.signal);
+
+      if (disposed || request.signal.aborted) return;
+
+      render(data);
+
+      const missing = data.stations.length < data.expected_station_count;
+
+      error = data.failed_station_ids.length > 0 || missing;
+
+      message = error
+        ? `Some station data is unavailable or stale (${data.stations.length}/${data.expected_station_count} available).`
+        : "";
+    } catch (failure: unknown) {
+      if (disposed || request.signal.aborted) return;
+
+      error = true;
+      message = errorMessage(failure, "Could not load hydrology stations.");
+    } finally {
+      if (disposed || request.signal.aborted) return;
+
+      controller = null;
+
+      notify();
+
+      timer = setTimeout(refresh, error ? 10_000 : 60_000);
+    }
   }
 
   notify();

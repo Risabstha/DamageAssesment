@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { CombinedRiverBuffer } from "../../api/RiverStreamsApi";
+import type { CombinedRiverBuffer } from "../../api/watershed/RiverStreamsApi";
 import type { RiverFeature } from "../../utils/watershed/riverStreamLayer";
 import Button from "../common/Button";
 import InputField from "../common/InputField";

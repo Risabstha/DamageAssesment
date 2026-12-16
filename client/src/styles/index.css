@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+
+
+/* ------------------ fonts -------------------- */
+
+@font-face {
+  font-family: 'Cornerstone';
+  src: url('../assets/font/Cornerstone.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+
+
+.cornerstoneDiv {
+    font-family: 'Cornerstone', sans-serif;
+}
+
+/* import link to index.html , check tailwind.config.js and create a css class  */
+.playfairDisplayDiv {
+    font-family: 'Playfair Display', serif;
+} 
+
+.soraDiv{
+    font-family: 'Sora', sans-serif;
+}

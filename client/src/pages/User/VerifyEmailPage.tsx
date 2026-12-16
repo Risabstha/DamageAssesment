@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError, errorMessage } from "../api/Api";
-import { resendVerification, verifyEmail } from "../api/AuthApi";
+import { ApiError, errorMessage } from "../../api/Api";
+import { resendVerification, verifyEmail } from "../../api/Auth/UserAuthApi";
 
 type Status = "ready" | "success" | "expired" | "invalid" | "error";
 const button = "w-full rounded-xl bg-gradient-to-r from-red-600 to-red-700 px-4 py-3 text-sm font-semibold text-white hover:from-red-700 hover:to-red-600 disabled:cursor-not-allowed disabled:opacity-50";

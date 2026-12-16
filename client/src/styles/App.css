@@ -1,6 +1,7 @@
 /* Scrollbar width */
 ::-webkit-scrollbar {
   width: 5.5px;
+  height: 5px;
   margin: 2px 0;
   border: 2px solid red;
 }
@@ -14,7 +15,7 @@
 
 /* Track */
 ::-webkit-scrollbar-track {
-  background: #ffffff;
+  background: black;
 }
 
 /* Thumb */

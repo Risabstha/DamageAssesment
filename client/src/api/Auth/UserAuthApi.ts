@@ -1,10 +1,18 @@
-import api from "./Api";
+import api from "../Api";
 
-export type AuthIdentity = { public_id: string; username: string; remainingAttempts?: number };
+export type User = { username: string; email: string };
+export type AuthIdentity = User & { public_id: string; remainingAttempts?: number };
+type Session = (User & { id: string }) | { id: null; username: null; email: null };
 type ResetMessage = { success: true; message: string };
 
+//? GET user record (current session) for page where user are allowed without signing in (authentication optional)
 export async function getSession() {
-  return (await api.get<{ public_id: string | null; username: string | null }>("/auth/me")).data;
+  return (await api.get<Session>("/auth/me")).data;       //* returns null which doesn't trigger an authentication error on analysis page
+}
+
+//? GET user record (current session) for page where user must be signed in (authentication required)
+export async function getSessionUser() {
+  return (await api.get<Session>("/user/me")).data;      //* returns 403 (please sign in) if not authenticated
 }
 
 export async function login(email: string, password: string) {

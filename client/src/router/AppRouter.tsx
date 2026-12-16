@@ -1,4 +1,5 @@
 import React, { Suspense } from "react";
+import AdminLogin from "../Auth/AdminLogin";
 import {
   createBrowserRouter,
   RouterProvider,
@@ -11,8 +12,14 @@ import ErrorPage from "../components/common/ErrorPage";
 import Loader from "../components/common/Loader";
 import ScrollToTop from "../utils/ScrollToTop";
 import ErrorFallback from "../utils/ErrorFallback";
-import WatershedPage from "../pages/WatershedPage";
-import VerifyEmailPage from "../pages/VerifyEmailPage";
+import WatershedPage from "../pages/User/WatershedPage";
+import VerifyEmailPage from "../pages/User/VerifyEmailPage";
+import { ProtectAdminRoute } from "../protectRoutes/ProtectAdminRoute";
+import AdminLayout from "../layouts/Admin/AdminLayout";
+
+const MainDashboard = React.lazy(() => import("../pages/Admin/Main/MainDashboard"));
+const MainUser = React.lazy(() => import("../pages/Admin/Main/MainUser"));
+const MainAnalysisResult = React.lazy(() => import("../pages/Admin/Main/MainAnalysisResult"));
 
 
 
@@ -29,28 +36,7 @@ const PublicRouteWrapper = ({ children }: { children: React.ReactNode }) => (
   </ErrorBoundary>
 );
 
-// //? wrapper with error boundary and suspense for protected routes; for protected routes - Admin
-// const AdminProtectedRouteWrapper = ({
-//   children,
-// }: {
-//   children: React.ReactNode;
-// }) => (
-//   <ProtectAdminRoute>
-//     <ErrorBoundary FallbackComponent={ErrorFallback}>
-//       <Suspense fallback={<Loader />}>{children}</Suspense>
-//     </ErrorBoundary>
-//   </ProtectAdminRoute>
-// );
-
-// ─── Context Types ────────────────────────────────────────────────────────────
-
-// ─── Router Component ──────────────────────────────────────────────────────────
-
-const AppRouter: React.FC = () => {
-  // App-level routing only — user profile context is provided inside TentNet routes
-  // (The TentNet area uses its own UserProvider.)
-
-  const router = createBrowserRouter([
+const router = createBrowserRouter([
     {
       element: <RootLayout />,
       errorElement: <ErrorPage app="" />,
@@ -71,6 +57,28 @@ const AppRouter: React.FC = () => {
             </PublicRouteWrapper>
           ),
         },
+         {
+          path: "/admin",
+          element: (
+            <PublicRouteWrapper>
+              <AdminLogin />
+            </PublicRouteWrapper>
+          ),
+        },
+
+        //? shared admin layout containing the sidebar and an <Outlet /> for changing page content.  |||  It is for sharing AdminContext profile state values across admin pages.
+        {
+          element: (
+            <ProtectAdminRoute>
+              <AdminLayout />
+            </ProtectAdminRoute>
+          ),
+          children: [
+            { path: "/admin/dashboard", element: <MainDashboard /> },
+            { path: "/admin/users", element: <MainUser /> },
+            { path: "/admin/analysis-results", element: <MainAnalysisResult /> },
+          ],
+        },
       ],
     },
 
@@ -88,6 +96,7 @@ const AppRouter: React.FC = () => {
     },
   ]);
 
+const AppRouter: React.FC = () => {
   return <RouterProvider router={router} />;
 };
 

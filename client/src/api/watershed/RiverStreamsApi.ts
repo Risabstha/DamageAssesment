@@ -1,4 +1,4 @@
-import api from "./Api";
+import api from "../Api";
 
 export type RiverStreams = GeoJSON.FeatureCollection<
   GeoJSON.LineString | GeoJSON.MultiLineString,
@@ -14,7 +14,7 @@ export async function getRiverStreams(
 ) {
   return (
     await api.get<RiverStreams>("/watershed/river-streams", {
-      params: { bbox: bounds.join(",") },
+      params: { bbox: bounds.join(",") },       //* bbox=80.05,26.35,88.20,30.47
       signal,
     })
   ).data;
@@ -34,7 +34,7 @@ export type RiverBuffer = GeoJSON.Feature<
 export async function getRiverBuffer(
   streamId: number,
   distance: number,
-  signal: AbortSignal,
+  signal: AbortSignal,              //* lets the client cancel an API request that is no longer needed. It’s passed to Axios as an option—not sent as request data.
 ) {
   return (
     await api.get<RiverBuffer>(`/watershed/river-streams/${streamId}/buffer`, {
@@ -52,7 +52,7 @@ export type CombinedRiverBuffer = GeoJSON.Feature<
 export async function getRiverBuffers(
   streamIds: number[],
   distance: number,
-  signal: AbortSignal,
+  signal: AbortSignal,            //* lets the client cancel an API request that is no longer needed. It’s passed to Axios as an option—not sent as request data.
 ) {
   return (
     await api.post<CombinedRiverBuffer>(

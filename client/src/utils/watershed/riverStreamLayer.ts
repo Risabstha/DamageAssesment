@@ -1,6 +1,6 @@
 import L from "leaflet";
-import { getRiverStreams } from "../../api/RiverStreamsApi";
-import type { RiverStreams } from "../../api/RiverStreamsApi";
+import { getRiverStreams } from "../../api/watershed/RiverStreamsApi";
+import type { RiverStreams } from "../../api/watershed/RiverStreamsApi";
 import { errorMessage } from "../../api/Api";
 
 const MIN_ZOOM = 5;
@@ -68,7 +68,8 @@ export function createRiverStreamLayer(
 
   function clearSelection() {
     if (!selected.size) return;
-    for (const selectedLayer of selectedLayers.values()) selectedLayer.setStyle(BASE_STYLE);
+    for (const selectedLayer of selectedLayers.values())
+      selectedLayer.setStyle(BASE_STYLE);
     selectedLayers.clear();
     selected.clear();
     if (!disposed) onSelect([]);
@@ -95,12 +96,18 @@ export function createRiverStreamLayer(
   });
   layer.on("mouseover", (event) => {
     const hit = featureOf(event);
-    if (hit && (typeof hit.feature.id !== "number" || !selected.has(hit.feature.id)))
+    if (
+      hit &&
+      (typeof hit.feature.id !== "number" || !selected.has(hit.feature.id))
+    )
       hit.target.setStyle(HOVER_STYLE);
   });
   layer.on("mouseout", (event) => {
     const hit = featureOf(event);
-    if (hit && (typeof hit.feature.id !== "number" || !selected.has(hit.feature.id)))
+    if (
+      hit &&
+      (typeof hit.feature.id !== "number" || !selected.has(hit.feature.id))
+    )
       hit.target.setStyle(BASE_STYLE);
   });
   const cache: CacheEntry[] = [];
@@ -187,56 +194,74 @@ export function createRiverStreamLayer(
 
   function update() {
     if (disposed || isPrinting()) return;
+
     cancelWork();
+
     if (!enabled) {
       clearLayer();
       notify();
       return;
     }
+
     if (map.getZoom() < MIN_ZOOM) {
       clearLayer();
       notify(`Zoom in to level ${MIN_ZOOM} to load river streams.`);
       return;
     }
+
     const bounds = viewport();
+
     if (!bounds) {
       clearLayer();
       notify("No river streams in this area.");
       return;
     }
+
     const index = cache.findIndex((entry) => entry.bounds.contains(bounds));
+
     if (index !== -1) {
       const [entry] = cache.splice(index, 1);
       cache.push(entry);
       render(entry.data);
       return;
     }
+
     clearLayer(true);
     notify("Loading river streams…");
+
     const token = generation;
-    timer = setTimeout(() => {
+
+    timer = setTimeout(async () => {
       timer = null;
+
       const controller = new AbortController();
       request = controller;
+
       const bbox: [number, number, number, number] = [
         bounds.getWest(),
         bounds.getSouth(),
         bounds.getEast(),
         bounds.getNorth(),
       ];
-      void getRiverStreams(bbox, controller.signal)
-        .then((data) => {
-          if (disposed || token !== generation) return;
-          request = null;
-          remember(bounds, data);
-          if (!isPrinting()) render(data);
-        })
-        .catch((error: unknown) => {
-          if (disposed || token !== generation || controller.signal.aborted)
-            return;
-          request = null;
-          notify(errorMessage(error, "Could not load river streams."), true);
-        });
+
+      try {
+        const data = await getRiverStreams(bbox, controller.signal);
+
+        if (disposed || token !== generation) return;
+
+        request = null;
+
+        remember(bounds, data);
+
+        if (!isPrinting()) render(data);
+      } catch (error: unknown) {
+        if (disposed || token !== generation || controller.signal.aborted)
+          return;
+
+        request = null;
+
+        notify(errorMessage(error, "Could not load river streams."), true);
+      }
     }, 250);
   }
 

@@ -13,7 +13,7 @@ The client uses Tailwind CSS through the Vite plugin. Leaflet and Leaflet Draw r
 
 The client uses a pnpm patch for Leaflet Draw 1.0.4's area formatter; without it, the rectangle preview can fail. Restart the Vite server after installing or changing the patch.
 
-Enter an optional report name before analysis; signed-in analyses are saved under that name, or as `Report #<id>` if left blank. Supplied names and names used when renaming must be 4–48 characters after trimming whitespace. Existing reports can be renamed in History.
+Enter an optional report name before analysis; signed-in analyses are saved under that name, or as `Report #<id>` if left blank. Anonymous analyses are stored without an owner and do not appear in account history; after signing in, use **Save report** to rerun and save the analysis to the account. Supplied names and names used when renaming must be 4–48 characters after trimming whitespace. Existing reports can be renamed in History.
 
 Draw or upload up to three polygon boundaries, including a mixture of both. Each GeoJSON or Shapefile feature counts as one selection; a MultiPolygon feature counts as one. Use **Remove** or **Clear** to change the selection. With multiple boundaries, the server analyzes their common overlapping area and displays it on the map. Boundaries that only touch or do not all overlap are rejected. A saved report retains the resulting intersection, not the original selections.
 
@@ -54,7 +54,21 @@ The API client uses the existing session cookie and request-verification header;
 
 **Sign in** and **Create account** open a dark authentication modal. Login uses email/password and shows remaining account attempts and retry delays from the API. Registration sends an email verification link without signing in; an existing unverified account cannot be registered again. Choose **Verify account** in either form to open an email-only verification popup and request a new link. The response is generic, and verification emails are sent only to existing unverified accounts. Verification emails share a 60-second cooldown and rate limit. The `/verify-email` page requires an explicit **Confirm email** click, displays success or errors, and offers a new link when needed; users then sign in normally. **Forgot password?** requests a code, accepts six digits (including paste), verifies them, and submits the new password with the one-time reset token. Reset tokens stay only in component memory and are cleared on close, navigation or reset. OTP resend waits 150 seconds because an unexpired request is not replaced. Reset authorization lasts five minutes; failed reset submissions require a new code. Successful resets return to sign-in and do not automatically create a session.
 
-Auth responses identify users with a UUID `public_id`, not their internal database ID. Report history and details include a report `public_id`; analysis returns it as `report_public_id` for saved reports. Details also expose the owner's UUID as `user_public_id`. Existing report routes continue to use numeric IDs.
+Auth responses identify users with their public UUID, not their internal database ID (`public_id` on login, `id` on `/api/auth/me`). Report history and details use the report UUID as `id`; analysis returns it as `report_public_id` for saved reports. Details also expose the owner's UUID as `user_public_id`. Report routes use UUIDs instead of numeric IDs.
+
+The client retains the signed-in user's username and email in page state. Login returns both, and `/api/auth/me` restores both after reload; signed-out or expired sessions return null identity fields without requiring a login.
+
+On the admin users page, filter by one role or verification status at a time. Searching by email resets the filter to all users. Superadmins can manually verify an unverified user after confirming; this invalidates outstanding verification links.
+
+Click your account information in the admin sidebar (expanded or collapsed) to open account settings. **Update profile** is selected by default and changes your username; **Change password** requires the current password and matching new passwords. Successful profile updates immediately update the sidebar. Password changes revoke all account sessions and return you to admin sign-in. Server validation and rate-limit errors appear in the popup and as notifications.
+
+Dashboard, users and analysis results share a protected admin layout. Its sidebar stays mounted as the outlet changes, so `/api/user/me/admin` loads when entering the admin area or reloading, not on each internal route change. Sidebar collapse state changes do not recreate the router.
+
+Successful user edits and verification update the table and email-search result locally. Users that no longer match the active filter are removed and counts adjusted; leaving an empty or out-of-range page navigates back. Single and bulk deletion refetch the current filtered page, falling back to the last valid page when needed, without reloading the browser. Deleting the searched user clears the search; deleting your own account still signs you out.
+
+The admin analysis-results page lists reports and supports paginated exact owner-email search. Open a report to see its saved analysis and boundary map. Superadmins can rename reports and delete selected reports across pages; ordinary admins have read-only access and cannot see superadmin-owned reports.
+
+Successful renames update the current table locally without refetching the list. After deletion, the client refetches the current page to backfill rows and update counts without reloading the browser. If that page is now beyond the last page, the client fetches the last valid page instead.
 
 
 ## River stream display:
