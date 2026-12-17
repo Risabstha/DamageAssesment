@@ -8,15 +8,13 @@ import gdal from '../watershed/gdal.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import { isUUID, validate } from 'class-validator';
-import { InjectRepository } from '@nestjs/typeorm';
-import type { Repository } from 'typeorm';
+import { isUUID } from 'class-validator';
 import AdmZip from 'adm-zip';
-import { FloodExtentEntity } from '../database/entities/flood_extent.entity.js';
-import type { FloodInputSources } from '../database/entities/flood_extent.entity.js';
-import { AnalyzeFloodDto, FloodIndex } from './dto/analyze-flood.dto.js';
+import type { FloodExtentEntity, FloodInputSources } from '../database/entities/flood_extent.entity.js';
+import type { AnalyzeFloodDto, FloodIndex, FloodThresholdDto } from './dto/analyze-flood.dto.js';
 import { removeSmallFloodPatches } from './flood_extent.math.js';
 import { savePreview } from './flood_extent.preview.js';
+import { FloodExtentRepository } from './flood_extent.repository.js';
 
 export interface UploadedFields {
   nir?: Express.Multer.File[];
@@ -55,10 +53,10 @@ export class FloodExtentService {
   private readonly uploadRoot = this.resolveUploadRoot();
 
   constructor(
-    @InjectRepository(FloodExtentEntity)
-    private readonly floodExtents: Repository<FloodExtentEntity>,
+    private readonly floodExtents: FloodExtentRepository,
   ) {}
 
+  //? Resolves the root directory for uploads, ensuring it is an absolute path.
   private resolveUploadRoot(): string {
     const configuredPath = process.env.UPLOADS_PATH;
     if (configuredPath && !path.isAbsolute(configuredPath)) {
@@ -67,124 +65,164 @@ export class FloodExtentService {
     return configuredPath || path.resolve('uploads');
   }
 
-  // ------------------------------------------------------------ entry point
-  async analyze(rawConfig: string, files: UploadedFields = {}, userId: number) {
-    let jobDir: string | undefined;
-    let saved = false;
+  createUploadJob() {
+    const jobId = randomUUID();
+    const jobDir = path.join(this.uploadRoot, jobId);
+    const inputDir = path.join(jobDir, 'inputs');
+    fs.mkdirSync(this.uploadRoot, { recursive: true });
+    fs.mkdirSync(jobDir);
     try {
-      const dto = await this.parseAndValidate(rawConfig);
-      const jobId = randomUUID();
-      jobDir = path.join(this.uploadRoot, jobId);
-      const sources = this.resolveSources(dto, files);
-      const inputDir = path.join(jobDir, 'inputs');
-      fs.mkdirSync(inputDir, { recursive: true });
-      const aPath = path.join(inputDir, 'a.tif');
+      fs.mkdirSync(inputDir);
+    } catch (error) {
+      this.cleanupUploadJob(jobId);
+      throw error;
+    }
+    return { jobId, inputDir };
+  }
+
+  cleanupUploadJob(jobId: string) {
+    if (!isUUID(jobId)) throw new Error('Invalid upload job ID');
+    fs.rmSync(path.join(this.uploadRoot, jobId), { recursive: true, force: true });
+  }
+
+  // ------------------------------------------------------------ entry point
+  async analyze(dto: AnalyzeFloodDto, files: UploadedFields = {}, userId: number, jobId: string) {
+    let saved = false;                      //* Tracks whether the analysis completed successfully and its results were saved.
+    try {
+      //! Determines the source files (specially config inputs) for the analysis sent by user (spectral_index, mode, threshold, minPixels) and uploaded files.
+      const sources = this.resolveSources(dto, files);          
+      
+      const inputDir = path.join(this.uploadRoot, jobId, 'inputs');         //* Define the input directory
+      const aPath = path.join(inputDir, 'a.tif');                           //* Define standardized raster filenames | Input A becomes a.tif. | Input B becomes b.tif. | If both inputs reference the same file, both use a.tif.
       const bPath = sources.a.path === sources.b.path ? aPath : path.join(inputDir, 'b.tif');
-      fs.copyFileSync(sources.a.path, aPath);
-      if (bPath !== aPath) fs.copyFileSync(sources.b.path, bPath);
-      const aoi = files.aoi?.[0] ? path.join(inputDir, 'aoi.geojson') : null;
-      if (aoi && files.aoi?.[0]) fs.copyFileSync(files.aoi[0].path, aoi);
-      const inputs: FloodInputSources = {
+
+      fs.renameSync(sources.a.path, aPath);                             //* Rename/move raster files
+      if (bPath !== aPath) fs.renameSync(sources.b.path, bPath);
+
+      const aoi = files.aoi?.[0] ? path.join(inputDir, 'aoi.geojson') : null;   //* Checks whether an AOI file was uploaded. | If available, defines its standardized destination. Otherwise, assigns null.
+
+      if (aoi && files.aoi?.[0]) fs.renameSync(files.aoi[0].path, aoi);         //* Moves the AOI into the job directory and renames it to aoi.geojson.
+        
+      const inputs: FloodInputSources = {                   //* This creates a standardized object containing all the input information required by the flood analysis.
         a: { path: aPath, band: sources.a.band },
         b: { path: bPath, band: sources.b.band },
         aoi,
       };
+
       const result = await this.runAnalysis(dto, inputs, jobId, userId);
-      saved = true;
+
+      saved = true;             //* Mark the job as successfully saved
       return result;
-    } finally {
-      Object.values(files)
-        .flat()
-        .forEach((f) => fs.rmSync(f.path, { force: true }));
-      if (!saved && jobDir) fs.rmSync(jobDir, { recursive: true, force: true });
+    } finally {                 //* file cleanup after the flood analysis finishes
+        //! Delete all uploaded files
+        Object.values(files)
+          .flat()
+          .forEach((f) => fs.rmSync(f.path, { force: true }));
+
+        //! Delete the job directory if analysis fails
+        if (!saved) this.cleanupUploadJob(jobId);
     }
   }
 
-  async recalculate(jobId: string, config: unknown, userId: number) {
+  async recalculate(jobId: string, config: FloodThresholdDto, userId: number) {
     if (!isUUID(jobId)) throw new BadRequestException('Invalid job ID');
-    const record = await this.floodExtents.findOneBy({ public_id: jobId, user_id: userId });
+    const record = await this.floodExtents.findByOwner(jobId, userId);
     if (!record) throw new NotFoundException('Flood analysis not found');
     if (!record.input_sources) {
       throw new BadRequestException('Original inputs are unavailable; upload the TIFFs again');
     }
-    if (!config || typeof config !== 'object' || Array.isArray(config)) {
-      throw new BadRequestException('Body must contain threshold and minPixels');
+    const index = record.spectral_indices;
+    if (index !== 'NDVI' && index !== 'NDWI' && index !== 'MNDWI' && index !== 'NDWI_GAO') {
+      throw new BadRequestException('Invalid saved flood index');
     }
-    const dto = await this.parseAndValidate(JSON.stringify({
-      ...config, index: record.spectral_indices, mode: 'bands',
-    }));
+    const dto: AnalyzeFloodDto = {
+      threshold: config.threshold, minPixels: config.minPixels, index, mode: 'bands',
+    };
     return this.runAnalysis(dto, record.input_sources, jobId, userId, record);
   }
 
+
   private async runAnalysis(
-    dto: AnalyzeFloodDto,
-    sources: FloodInputSources,
-    jobId: string,
-    userId: number,
-    record?: FloodExtentEntity,
+    dto: AnalyzeFloodDto,               //* Validated analysis configuration
+    sources: FloodInputSources,         //* Source files for the analysis (TIFFs and AOI)
+    jobId: string,                      //* Public ID of the flood analysis job
+    userId: number,                     //* ID of the user performing the analysis
+    record?: FloodExtentEntity,         //* Existing database record for recalculation, if any
   ) {
-    const datasets = new Set<Dataset>();
-    const revision = randomUUID();
-    const jobDir = path.join(this.uploadRoot, jobId, revision);
-    let saved = false;
+    const datasets = new Set<Dataset>();                        //* Stores references to GDAL datasets opened during processing.
+    
+    //! A "revision" is a unique output folder for each recalculation. It prevents new files from overwriting the previous result if processing or database saving fails.
+    //! The database record is updated to point to the newest revision, but older files remain on disk
+    const revision = randomUUID();                              //* Generates a unique revision ID for each execution of the analysis.
+    const jobDir = path.join(this.uploadRoot, jobId, revision); //* Creates a separate output directory for each revision. -> " D:\1 ML project\upload\DamageAssesment\uploads "
+    let saved = false;                                          //* Tracks whether the analysis and database save completed successfully.
+    
     try {
-      fs.mkdirSync(jobDir, { recursive: true });
-      const aoiPath = sources.aoi;
+      fs.mkdirSync(jobDir, { recursive: true });                //* Creates the revision-specific output directory.   |||   recursive: true ensures that missing parent directories are also created.
+      const aoiPath = sources.aoi;                              //* Gets the optional Area of Interest GeoJSON path.  if no aoi is provided, aoiPath = null;
 
-      // 2. open band A to learn the grid + verify AOI is fully inside
-      let dsA = gdal.open(sources.a.path);
-      datasets.add(dsA);
-      if (!dsA.srs)
+      //? 2. open band A to learn the grid + verify AOI is fully inside
+      let dsA = gdal.open(sources.a.path);                      //* gdal.open() returns a GDAL Dataset object. object contains:- Raster dimensions, Number of bands, Coordinate Reference System (CRS), Geotransform, Pixel values.
+      datasets.add(dsA);    //* add - set operation
+      if (!dsA.srs)                                             //* Checks whether the raster has a CRS.
         throw new BadRequestException(`Raster has no CRS: ${sources.a.path}`);
-      if (aoiPath) this.assertAoiInside(aoiPath, dsA);
+      if (aoiPath) this.assertAoiInside(aoiPath, dsA);          //* If an AOI exists, this function checks whether it falls entirely within Raster A's spatial extent.
 
-      // 3. read both bands, cropped to AOI / aligned to band A's grid
-      dsA = this.prepareGrid(dsA, sources.a.band, aoiPath);
-      datasets.add(dsA);
-      const gridSrs = dsA.srs;
+      //? 3. read both bands, cropped to AOI / aligned to band A's grid
+      dsA = this.prepareGrid(dsA, sources.a.band, aoiPath);     //* prepareGrid() function: Selects the requested raster band, Crops the raster to the AOI if provided, Prepares the raster grid for subsequent processing.
+      datasets.add(dsA);   
+
+      const gridSrs = dsA.srs;                                  //* Extracts the spatial reference system (SRS)/(CRS) from the prepared grid of Raster A.
       if (!gridSrs)
         throw new BadRequestException(`Raster has no CRS: ${sources.a.path}`);
-      const grid: Grid = {
+
+      const grid: Grid = {                                      //* Creates a standardized grid object. It is done Because Raster B needs to be aligned to Raster A's grid before pixel-by-pixel comparison.
         width: dsA.rasterSize.x,
         height: dsA.rasterSize.y,
         geoTransform: [...this.requireGeoTransform(dsA)],
         srs: gridSrs,
       };
-      let dsB = gdal.open(sources.b.path);
+      let dsB = gdal.open(sources.b.path);                      //* Open and prepare Raster B using GDAL.  
       datasets.add(dsB);
       if (!dsB.srs)
         throw new BadRequestException(`Raster has no CRS: ${sources.b.path}`);
-      dsB = this.prepareGrid(dsB, sources.b.band, aoiPath);
+      dsB = this.prepareGrid(dsB, sources.b.band, aoiPath);     //* Prepares Raster B using the same AOI.
       datasets.add(dsB);
 
+      //? Read raster pixel values
+      //* Reads the pixel values from Raster A and Raster B. Raster B is aligned to Raster A's grid if necessary.
       const dataA = this.readAsFloat(dsA, aoiPath ? 1 : sources.a.band);
       const dataB = this.readAligned(dsB, aoiPath ? 1 : sources.b.band, grid);
 
-      // 4. index
-      const { idx, valid } = dto.index === 'NDVI'
+      //? 4. index
+      const { idx, valid } = dto.index === 'NDVI'               //* Calculate the spectral_index (ndvi, ndwi)
         ? this.computeIndex(dataB, dataA)
         : this.computeIndex(dataA, dataB);
 
-      const threshold = dto.threshold;
+      const threshold = dto.threshold;                          //* Retrieves the threshold specified by the user.
 
-      // 6. flood mask and four-connected patch filtering
-      const maskDs = this.buildMask(idx, valid, dto.index, threshold, grid, dto.minPixels);
+      //? 6. flood mask and four-connected patch filtering
+      const maskDs = this.buildMask(idx, valid, dto.index, threshold, grid, dto.minPixels);         //* creates flood extent mask and stores in maskDs
       datasets.add(maskDs);
 
-      // 7. outputs
+      //? 7. outputs : Define output file paths
       const maskPath = path.join(jobDir, 'flood_mask.tif');
-      const geojsonPath = path.join(jobDir, 'extent.geojson');
+      const geojsonPath = path.join(jobDir, 'extent.geojson');      
       const shapePath = path.join(jobDir, 'flood_extent.shp');
       const zipPath = path.join(jobDir, 'flood_extent.zip');
       const previewPath = path.join(jobDir, 'preview.png');
-      this.saveGeoTIFF(maskDs, maskPath);
-      const polygons = this.polygonize(maskDs, shapePath, geojsonPath, zipPath);
-      const mask = maskDs.bands.get(1).pixels.read(0, 0, grid.width, grid.height, new Uint8Array(grid.width * grid.height));
-      savePreview(idx, mask, grid.width, grid.height, dto.index, previewPath);
 
-      const cleanedSrs = maskDs.srs;
-      const cleanedGeoTransform = this.requireGeoTransform(maskDs);
-      const pixelHa = cleanedSrs?.isProjected()
+
+      this.saveGeoTIFF(maskDs, maskPath);                                           //* Saves the flood extent mask as a GeoTIFF file.
+      const polygons = this.polygonize(maskDs, shapePath, geojsonPath, zipPath);    //* Converts the flood mask to vector polygons and saves as shapefile, GeoJSON, and ZIP.
+
+      const mask = maskDs.bands.get(1).pixels.read(0, 0, grid.width, grid.height, new Uint8Array(grid.width * grid.height));    //* Reads all pixel values from band 1 of the flood mask. (it is the tif image of the flood extent area (which is monochromatic so band 1 is sufficient))
+      savePreview(idx, mask, grid.width, grid.height, dto.index, previewPath);      //* Generates a preview image of the flood extent.
+
+      //? Calculate flooded area
+      const cleanedSrs = maskDs.srs;                                                //* Gets the CRS and geotransform of the final mask. 
+      const cleanedGeoTransform = this.requireGeoTransform(maskDs); 
+      const pixelHa = cleanedSrs?.isProjected()                                     //* This calculates the area of one pixel in hectares.
         ? Math.abs(cleanedGeoTransform[1] * cleanedGeoTransform[5]) / 1e4
         : null;
 
@@ -199,7 +237,7 @@ export class FloodExtentService {
           pixelHa !== null
             ? Number((this.floodedPixels(maskDs) * pixelHa).toFixed(2))
             : null,
-        histogram: this.histogram(idx, valid),
+        // histogram: this.histogram(idx, valid),
         files: {
           geojson: `/api/flood-extent/results/${jobId}/${revision}/extent.geojson`,
           maskTif: `/api/flood-extent/results/${jobId}/${revision}/flood_mask.tif`,
@@ -213,8 +251,12 @@ export class FloodExtentService {
         public_id: jobId,
         user_id: userId,
         name: record?.name ?? dto.name?.trim() ?? `${dto.index} flood analysis ${jobId}`,
-        resulting_image: previewPath,
-        preview_url: results.files.preview,
+        resulting_image: {
+          preview_img: previewPath,
+          shapefile: zipPath,
+          masktif: maskPath,
+          geojson: geojsonPath,
+        },
         input_sources: sources,
         spectral_indices: dto.index,
         geometry,
@@ -228,36 +270,24 @@ export class FloodExtentService {
     }
   }
 
-  serveResult(jobId: string, name: string, revision?: string) {
-    const safe = path.basename(name); // prevent path traversal
+  async serveResult(jobId: string, name: string, userId: number, revision?: string) {
     if (!isUUID(jobId)) throw new NotFoundException('Result not found');
     if (revision && !isUUID(revision)) throw new NotFoundException('Result not found');
-    const file = path.join(this.uploadRoot, jobId, ...(revision ? [revision] : []), safe);
+    if (!['preview.png', 'extent.geojson', 'flood_extent.zip', 'flood_mask.tif'].includes(name)) {
+      throw new NotFoundException('Result not found');
+    }
+    if (!await this.floodExtents.findByOwner(jobId, userId)) {
+      throw new NotFoundException('Result not found');
+    }
+    const file = path.join(this.uploadRoot, jobId, ...(revision ? [revision] : []), name);
     if (!fs.existsSync(file))
-      throw new NotFoundException(`${safe} not found for job ${jobId}`);
+      throw new NotFoundException('Result not found');
     return file;
   }
 
-  // ------------------------------------------------------------ validation
-  private async parseAndValidate(raw: string): Promise<AnalyzeFloodDto> {
-    let parsed: object;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      throw new BadRequestException('body.config must be a JSON string');
-    }
-    const dto = Object.assign(new AnalyzeFloodDto(), parsed);
-    const errors = await validate(dto);
-    if (errors.length) throw new BadRequestException(errors.toString());
-    if (
-      dto.threshold !== undefined &&
-      (dto.threshold < -1 || dto.threshold > 1)
-    ) {
-      throw new BadRequestException('threshold must be within [-1, 1]');
-    }
-    return dto;
-  }
-
+  //? mode = stack or band, are resolved here
+  //    * In stack mode, a single multi-band TIFF is provided along with a band map specifying which band corresponds to each role.
+  //    * In band mode, separate single-band TIFFs are provided for each role.
   private resolveSources(dto: AnalyzeFloodDto, files: UploadedFields) {
     const [roleA, roleB] = ROLE_PAIRS[dto.index];
     const pick = (role: string) => {

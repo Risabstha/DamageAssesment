@@ -1,16 +1,23 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, rmdirSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import type { Request } from 'express';
 import request from 'supertest';
 import { AuthService } from '../auth/auth.service.js';
+import { AuthRepository } from '../auth/auth.repository.js';
+import { SessionService } from '../auth/session.service.js';
 import { AuthGuard } from '../common/guards/auth/auth.guard.js';
-import { FloodExtentController } from './flood_extent.controller.js';
+import { FloodExtentController, FloodResultController } from './flood_extent.controller.js';
 import { FloodExtentService } from './flood_extent.service.js';
+import { FloodUploadInterceptor } from './flood_extent.upload.js';
+import { FloodExtentRepository } from './flood_extent.repository.js';
 
 describe('FloodExtentController', () => {
   it('requires authentication and passes the authenticated user to analysis', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flood-controller-'));
     const requireUser = vi.fn()
       .mockRejectedValueOnce(new UnauthorizedException('Please sign in.'))
       .mockResolvedValueOnce({ id: 42 });
@@ -20,7 +27,8 @@ describe('FloodExtentController', () => {
       providers: [
         AuthGuard,
         { provide: AuthService, useValue: { requireUser } },
-        { provide: FloodExtentService, useValue: { analyze } },
+        FloodUploadInterceptor,
+        { provide: FloodExtentService, useValue: { analyze, createUploadJob: () => ({ jobId: 'job', inputDir: root }) } },
       ],
     }).compile();
     const app = module.createNestApplication();
@@ -30,20 +38,95 @@ describe('FloodExtentController', () => {
       expect(analyze).not.toHaveBeenCalled();
       await request(app.getHttpServer())
         .post('/api/flood-extent/analyze')
-        .field('config', '{"index":"NDWI","mode":"bands"}')
+        .field('config', '{"index":"NDWI","mode":"bands","threshold":0,"minPixels":0}')
         .expect(201);
       expect(analyze).toHaveBeenCalledOnce();
-      expect(analyze.mock.calls[0][0]).toBe('{"index":"NDWI","mode":"bands"}');
+      expect(analyze.mock.calls[0][0]).toMatchObject({ index: 'NDWI', mode: 'bands', threshold: 0, minPixels: 0 });
       expect(analyze.mock.calls[0][2]).toBe(42);
+      expect(analyze.mock.calls[0][3]).toBe('job');
     } finally {
       await app.close();
+      rmdirSync(root);
+    }
+  });
+
+  it('uploads directly into the job directory and removes failed uploads', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flood-upload-'));
+    vi.stubEnv('UPLOADS_PATH', root);
+    const module = await Test.createTestingModule({
+      controllers: [FloodExtentController],
+      providers: [
+        AuthGuard, FloodUploadInterceptor, FloodExtentService,
+        { provide: AuthService, useValue: { requireUser: vi.fn().mockResolvedValue({ id: 42 }) } },
+        { provide: FloodExtentRepository, useValue: {} },
+      ],
+    }).compile();
+    const service = module.get(FloodExtentService);
+    const analyze = vi.spyOn(service, 'analyze').mockImplementation(async (_config, files, _userId, jobId) => {
+      const file = files.stack?.[0];
+      if (!file) throw new Error('Missing stack');
+      expect(file.destination).toBe(join(root, jobId, 'inputs'));
+      expect(readFileSync(file.path, 'utf8')).toBe('tiff data');
+      return {
+        jobId, index: 'NDWI', threshold: 0, appliedOtsu: false, minPixels: 1,
+        polygons: 0, areaHa: null, histogram: [],
+        files: { geojson: '', maskTif: '', shapefile: '', preview: '' },
+      };
+    });
+    const app = module.createNestApplication();
+    await app.init();
+    try {
+      const response = await request(app.getHttpServer())
+        .post('/api/flood-extent/analyze')
+        .attach('stack', Buffer.from('tiff data'), 'input.tif')
+        .field('config', '{"index":"NDWI","mode":"stack","bandMap":{"green":1,"nir":2},"threshold":0,"minPixels":1}')
+        .expect(201);
+      expect(analyze).toHaveBeenCalledOnce();
+      service.cleanupUploadJob(response.body.jobId);
+      await request(app.getHttpServer())
+        .post('/api/flood-extent/analyze')
+        .attach('stack', Buffer.from('first'), 'a.tif')
+        .attach('stack', Buffer.from('second'), 'b.tif')
+        .expect(400);
+      expect(readdirSync(root)).toEqual([]);
+      for (const config of ['not-json', 'null', '[]', '{}', '{"index":"NDWI","mode":"bands","threshold":null,"minPixels":1}', '{"index":"NDWI","mode":"bands","threshold":0,"minPixels":-1}', '{"index":"NDWI","mode":"bands","threshold":"0.1","minPixels":1}', '{"index":"other","mode":"bands","threshold":0,"minPixels":1}']) {
+        await request(app.getHttpServer())
+          .post('/api/flood-extent/analyze')
+          .attach('stack', Buffer.from('tiff data'), 'input.tif')
+          .field('config', config)
+          .expect(400);
+        expect(readdirSync(root)).toEqual([]);
+      }
+      expect(analyze).toHaveBeenCalledOnce();
+      await request(app.getHttpServer())
+        .post('/api/flood-extent/analyze')
+        .attach('stack', Buffer.from('tiff data'), 'input.tif')
+        .expect(400);
+      expect(readdirSync(root)).toEqual([]);
+      analyze.mockRestore();
+      await request(app.getHttpServer())
+        .post('/api/flood-extent/analyze')
+        .attach('stack', Buffer.from('tiff data'), 'input.tif')
+        .field('config', '{}')
+        .expect(400);
+      expect(readdirSync(root)).toEqual([]);
+      await request(app.getHttpServer())
+        .post('/api/flood-extent/analyze')
+        .attach('stack', Buffer.from('tiff data'), 'input.tif')
+        .field('config', '{"index":"NDWI","mode":"bands","threshold":0,"minPixels":1}')
+        .expect(400);
+      expect(readdirSync(root)).toEqual([]);
+    } finally {
+      await app.close();
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
   it('requires authentication for recalculation and forwards the new settings', async () => {
     const requireUser = vi.fn()
       .mockRejectedValueOnce(new UnauthorizedException('Please sign in.'))
-      .mockResolvedValueOnce({ id: 42 });
+      .mockResolvedValue({ id: 42 });
     const recalculate = vi.fn().mockResolvedValue({ jobId: 'job' });
     const module = await Test.createTestingModule({
       controllers: [FloodExtentController],
@@ -56,39 +139,84 @@ describe('FloodExtentController', () => {
     const app = module.createNestApplication();
     await app.init();
     try {
-      await request(app.getHttpServer()).post('/api/flood-extent/job/recalculate').send({ threshold: 0, minPixels: 1 }).expect(401);
-      await request(app.getHttpServer()).post('/api/flood-extent/job/recalculate').send({ threshold: 0, minPixels: 1 }).expect(201);
-      expect(recalculate).toHaveBeenCalledWith('job', { threshold: 0, minPixels: 1 }, 42);
+      const job = 'c93ea9b1-a319-4040-9817-5e86144c30a0';
+      await request(app.getHttpServer()).post(`/api/flood-extent/${job}/recalculate`).send({ threshold: 0, minPixels: 1 }).expect(401);
+      await request(app.getHttpServer()).post('/api/flood-extent/job/recalculate').send({ threshold: 0, minPixels: 1 }).expect(400);
+      for (const body of [{ threshold: 0 }, { minPixels: 1 }, { threshold: 2, minPixels: 1 }, { threshold: 0, minPixels: -1 }, { threshold: null, minPixels: 1 }, { threshold: '0.1', minPixels: 1 }, { threshold: 0, minPixels: 1.5 }, []]) {
+        await request(app.getHttpServer()).post(`/api/flood-extent/${job}/recalculate`).send(body).expect(400);
+      }
+      expect(recalculate).not.toHaveBeenCalled();
+      await request(app.getHttpServer()).post(`/api/flood-extent/${job}/recalculate`).send({ threshold: 0, minPixels: 0 }).expect(201);
+      expect(recalculate).toHaveBeenCalledWith(job, expect.objectContaining({ threshold: 0, minPixels: 0 }), 42);
     } finally {
       await app.close();
     }
   });
 
-  it('serves revisioned preview URLs', async () => {
+  it('requires a valid owner session for both result URL forms', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flood-route-'));
-    const file = join(root, 'preview.png');
-    writeFileSync(file, 'preview');
-    const serveResult = vi.fn().mockReturnValue(file);
+    vi.stubEnv('UPLOADS_PATH', root);
+    const job = 'c93ea9b1-a319-4040-9817-5e86144c30a0';
+    const revision = '46824f44-af06-4c94-8d59-07b73adf4f41';
+    const jobDir = join(root, job);
+    mkdirSync(join(jobDir, revision), { recursive: true });
+    mkdirSync(join(jobDir, 'inputs'));
+    writeFileSync(join(jobDir, revision, 'preview.png'), 'preview');
+    writeFileSync(join(jobDir, 'preview.png'), 'legacy');
+    writeFileSync(join(jobDir, 'inputs', 'a.tif'), 'private input');
+    const findByOwner = vi.fn(async (_job: string, userId: number) => userId === 42 ? { id: 1 } : null);
+    const ownerToken = 'a'.repeat(64);
+    const otherToken = 'b'.repeat(64);
+    const digest = (token: string) => createHash('sha256').update(token).digest('hex');
+    const users = new Map([
+      [digest(ownerToken), { id: 42, role: { name: 'user' } }],
+      [digest(otherToken), { id: 43, role: { name: 'user' } }],
+    ]);
     const module = await Test.createTestingModule({
-      controllers: [FloodExtentController],
+      controllers: [FloodResultController],
       providers: [
-        AuthGuard,
-        { provide: AuthService, useValue: {} },
-        { provide: FloodExtentService, useValue: { serveResult } },
+        AuthGuard, FloodExtentService, SessionService,
+        { provide: AuthRepository, useValue: { findSessionUser: async (hash: string) => users.get(hash) ?? null } },
+        {
+          provide: AuthService,
+          inject: [SessionService],
+          useFactory: (sessions: SessionService) => ({
+            requireUser: async (req: Request) => {
+              const user = await sessions.validate(req);
+              if (!user) throw new UnauthorizedException('Please sign in.');
+              return user;
+            },
+          }),
+        },
+        { provide: FloodExtentRepository, useValue: { findByOwner } },
       ],
     }).compile();
     const app = module.createNestApplication();
     await app.init();
     try {
-      await request(app.getHttpServer())
-        .get('/api/flood-extent/results/job/revision/preview.png')
-        .expect('Content-Type', /image\/png/)
-        .expect(200);
-      expect(serveResult).toHaveBeenCalledWith('job', 'preview.png', 'revision');
+      for (const prefix of ['/api/flood-extent/results', '/uploads']) {
+        const url = `${prefix}/${job}/${revision}/preview.png`;
+        await request(app.getHttpServer()).get(url).expect(401);
+        await request(app.getHttpServer()).get(url).set('Cookie', `damage_assessment_session=${'c'.repeat(64)}`).expect(401);
+        await request(app.getHttpServer()).get(url).set('Cookie', `damage_assessment_session=${otherToken}`).expect(404);
+        await request(app.getHttpServer()).get(url).set('Cookie', `damage_assessment_session=${ownerToken}`)
+          .expect('Content-Type', /image\/png/).expect('Cache-Control', 'private, no-store').expect(200);
+        await request(app.getHttpServer()).get(`${prefix}/${job}/preview.png`)
+          .set('Cookie', `damage_assessment_session=${ownerToken}`).expect(200);
+        await request(app.getHttpServer()).get(`${prefix}/${job}/inputs/a.tif`)
+          .set('Cookie', `damage_assessment_session=${ownerToken}`).expect(404);
+        await request(app.getHttpServer()).get(`${prefix}/${job}/${revision}/a.tif`)
+          .set('Cookie', `damage_assessment_session=${ownerToken}`).expect(404);
+      }
+      await request(app.getHttpServer()).get('/uploads/public/unowned.png')
+        .set('Cookie', `damage_assessment_session=${ownerToken}`).expect(404);
+      users.delete(digest(ownerToken));
+      await request(app.getHttpServer()).get(`/uploads/${job}/${revision}/preview.png`)
+        .set('Cookie', `damage_assessment_session=${ownerToken}`).expect(401);
     } finally {
       await app.close();
-      rmSync(file, { force: true });
-      rmdirSync(root);
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

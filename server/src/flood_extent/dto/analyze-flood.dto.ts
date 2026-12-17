@@ -2,7 +2,18 @@ import { IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, Ma
 
 export type FloodIndex = 'NDVI' | 'NDWI' | 'MNDWI' | 'NDWI_GAO';
 
-export class AnalyzeFloodDto {
+export class FloodThresholdDto {
+  @IsNumber()
+  @Min(-1)
+  @Max(1)
+  threshold: number;
+
+  @IsInt()
+  @Min(0)
+  minPixels: number;
+}
+
+export class AnalyzeFloodDto extends FloodThresholdDto {
   @IsOptional()
   @IsString()
   @Matches(/\S/)
@@ -21,14 +32,4 @@ export class AnalyzeFloodDto {
   @IsObject()
   bandMap?: Record<string, number>;
 
-  /** -1..1 */
-  @IsNumber()
-  @Min(-1)
-  @Max(1)
-  threshold: number;
-
-  /** remove water patches smaller than this many pixels */
-  @IsInt()
-  @Min(0)
-  minPixels: number;
 }

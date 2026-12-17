@@ -12,6 +12,15 @@ export interface FloodInputSources {
   aoi: string | null;
 }
 
+export interface FloodOutputPaths {
+  preview_img: string | null;
+  shapefile: string | null;
+  masktif: string | null;
+  geojson: string | null;
+  legacy_path?: string;
+  legacy_preview_url?: string | null;
+}
+
 @Entity('flood_extents')
 export class FloodExtentEntity {
   @PrimaryGeneratedColumn()
@@ -26,11 +35,8 @@ export class FloodExtentEntity {
   @Column({ type: 'varchar', length: 200 })
   name: string;
 
-  @Column({ type: 'text' })
-  resulting_image: string;                  //* AOI (Area of Interest) image with ndvi or ndwi
-
-  @Column({ type: 'text', nullable: true })
-  preview_url: string | null;
+  @Column({ type: 'jsonb' })
+  resulting_image: FloodOutputPaths;
 
   @Column({ type: 'jsonb', nullable: true })
   input_sources: FloodInputSources | null;

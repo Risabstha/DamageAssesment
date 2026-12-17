@@ -19,6 +19,7 @@ import { CreateFloodExtents1796020200000 } from './migrations/1796020200000-crea
 import { AllowLongFloodImagePaths1796020800000 } from './migrations/1796020800000-allow-long-flood-image-paths.js';
 import { AddFloodPreviewUrl1796021400000 } from './migrations/1796021400000-add-flood-preview-url.js';
 import { AddFloodInputSources1796022000000 } from './migrations/1796022000000-add-flood-input-sources.js';
+import { StoreFloodOutputPaths1796022600000 } from './migrations/1796022600000-store-flood-output-paths.js';
 
 
 
@@ -54,6 +55,7 @@ export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptio
       AllowLongFloodImagePaths1796020800000,
       AddFloodPreviewUrl1796021400000,
       AddFloodInputSources1796022000000,
+      StoreFloodOutputPaths1796022600000,
     ],
     migrationsRun: true,
     synchronize: false,

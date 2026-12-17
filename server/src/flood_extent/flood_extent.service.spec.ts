@@ -7,16 +7,18 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { FloodExtentEntity } from '../database/entities/flood_extent.entity.js';
 import gdal from '../watershed/gdal.js';
 import { FloodExtentService } from './flood_extent.service.js';
+import { FloodExtentRepository } from './flood_extent.repository.js';
 import { otsuThreshold, removeSmallFloodPatches } from './flood_extent.math.js';
 
 describe('FloodExtentService', () => {
   let service: FloodExtentService;
-  const repository = { save: vi.fn() };
+  const repository = { save: vi.fn(), findOneBy: vi.fn() };
 
   async function createService() {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         FloodExtentService,
+        FloodExtentRepository,
         { provide: getRepositoryToken(FloodExtentEntity), useValue: repository },
       ],
     }).compile();
@@ -41,8 +43,14 @@ describe('FloodExtentService', () => {
       mkdirSync(jobDir);
       writeFileSync(image, 'test image');
       const configuredService = await createService();
-      expect(configuredService.serveResult(jobId, 'flood_mask.tif')).toBe(image);
-      expect(() => configuredService.serveResult('..', 'flood_mask.tif')).toThrow('Result not found');
+      repository.findOneBy.mockResolvedValueOnce({ id: 1 });
+      await expect(configuredService.serveResult(jobId, 'flood_mask.tif', 42)).resolves.toBe(image);
+      expect(repository.findOneBy).toHaveBeenLastCalledWith({ public_id: jobId, user_id: 42 });
+      repository.findOneBy.mockResolvedValueOnce(null);
+      await expect(configuredService.serveResult(jobId, 'flood_mask.tif', 43)).rejects.toThrow('Result not found');
+      await expect(configuredService.serveResult('..', 'flood_mask.tif', 42)).rejects.toThrow('Result not found');
+      await expect(configuredService.serveResult(jobId, 'a.tif', 42, 'c93ea9b1-a319-4040-9817-5e86144c30a0')).rejects.toThrow('Result not found');
+      await expect(configuredService.serveResult(jobId, 'flood_mask.tif', 42, 'inputs')).rejects.toThrow('Result not found');
     } finally {
       vi.unstubAllEnvs();
       rmSync(image, { force: true });
@@ -58,15 +66,6 @@ describe('FloodExtentService', () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-
-  it('requires explicit threshold and minimum patch size, including zero values', async () => {
-    const config = { index: 'NDWI', mode: 'bands' };
-    await expect(service['parseAndValidate'](JSON.stringify({ ...config, minPixels: 1 }))).rejects.toThrow();
-    await expect(service['parseAndValidate'](JSON.stringify({ ...config, threshold: 0.1 }))).rejects.toThrow();
-    await expect(service['parseAndValidate'](JSON.stringify({ ...config, threshold: null, minPixels: 1 }))).rejects.toThrow();
-    await expect(service['parseAndValidate'](JSON.stringify({ ...config, threshold: 0, minPixels: 0 })))
-      .resolves.toMatchObject({ threshold: 0, minPixels: 0 });
   });
 
   it('creates a raster mask using the GDAL runtime', () => {
