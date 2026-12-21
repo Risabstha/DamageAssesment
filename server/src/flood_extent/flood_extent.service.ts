@@ -126,19 +126,25 @@ export class FloodExtentService {
 
   async recalculate(jobId: string, config: FloodThresholdDto, userId: number) {
     if (!isUUID(jobId)) throw new BadRequestException('Invalid job ID');
-    const record = await this.floodExtents.findByOwner(jobId, userId);
-    if (!record) throw new NotFoundException('Flood analysis not found');
-    if (!record.input_sources) {
-      throw new BadRequestException('Original inputs are unavailable; upload the TIFFs again');
+    let revision: string | undefined;
+    try {
+      return await this.floodExtents.withLockedOwner(jobId, userId, (record, save) => {
+        if (!record.input_sources) {
+          throw new BadRequestException('Original inputs are unavailable; upload the TIFFs again');
+        }
+        const index = record.spectral_indices;
+        if (index !== 'NDVI' && index !== 'NDWI' && index !== 'MNDWI' && index !== 'NDWI_GAO') {
+          throw new BadRequestException('Invalid saved flood index');
+        }
+        const dto: AnalyzeFloodDto = {
+          threshold: config.threshold, minPixels: config.minPixels, index, mode: 'bands',
+        };
+        return this.runAnalysis(dto, record.input_sources, jobId, userId, record, save, value => { revision = value; });
+      });
+    } catch (error) {
+      if (revision) fs.rmSync(path.join(this.uploadRoot, jobId, revision), { recursive: true, force: true });
+      throw error;
     }
-    const index = record.spectral_indices;
-    if (index !== 'NDVI' && index !== 'NDWI' && index !== 'MNDWI' && index !== 'NDWI_GAO') {
-      throw new BadRequestException('Invalid saved flood index');
-    }
-    const dto: AnalyzeFloodDto = {
-      threshold: config.threshold, minPixels: config.minPixels, index, mode: 'bands',
-    };
-    return this.runAnalysis(dto, record.input_sources, jobId, userId, record);
   }
 
 
@@ -148,12 +154,15 @@ export class FloodExtentService {
     jobId: string,                      //* Public ID of the flood analysis job
     userId: number,                     //* ID of the user performing the analysis
     record?: FloodExtentEntity,         //* Existing database record for recalculation, if any
+    save = this.floodExtents.save.bind(this.floodExtents),
+    onRevision?: (revision: string) => void,
   ) {
     const datasets = new Set<Dataset>();                        //* Stores references to GDAL datasets opened during processing.
     
     //! A "revision" is a unique output folder for each recalculation. It prevents new files from overwriting the previous result if processing or database saving fails.
     //! The database record is updated to point to the newest revision, but older files remain on disk
     const revision = randomUUID();                              //* Generates a unique revision ID for each execution of the analysis.
+    onRevision?.(revision);
     const jobDir = path.join(this.uploadRoot, jobId, revision); //* Creates a separate output directory for each revision. -> " D:\1 ML project\upload\DamageAssesment\uploads "
     let saved = false;                                          //* Tracks whether the analysis and database save completed successfully.
     
@@ -246,11 +255,11 @@ export class FloodExtentService {
         },
       };
       const geometry: unknown = JSON.parse(fs.readFileSync(geojsonPath, 'utf8'));
-      await this.floodExtents.save({
+      await save({
         id: record?.id,
         public_id: jobId,
         user_id: userId,
-        name: record?.name ?? dto.name?.trim() ?? `${dto.index} flood analysis ${jobId}`,
+        name: record?.name ?? dto.name?.trim() ?? `${dto.index} flood analysis `,
         resulting_image: {
           preview_img: previewPath,
           shapefile: zipPath,

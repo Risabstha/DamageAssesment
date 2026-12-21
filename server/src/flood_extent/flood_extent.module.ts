@@ -6,10 +6,11 @@ import { FloodExtentController, FloodResultController } from './flood_extent.con
 import { FloodExtentService } from './flood_extent.service.js';
 import { FloodExtentRepository } from './flood_extent.repository.js';
 import { FloodUploadInterceptor } from './flood_extent.upload.js';
+import { FloodExtentReportService } from './flood_extent_report.service.js';
 
 @Module({
   imports: [AuthModule, TypeOrmModule.forFeature([FloodExtentEntity])],
   controllers: [FloodExtentController, FloodResultController],
-  providers: [FloodExtentService, FloodExtentRepository, FloodUploadInterceptor]
+  providers: [FloodExtentService, FloodExtentRepository, FloodExtentReportService, FloodUploadInterceptor]
 })
 export class FloodExtentModule {}

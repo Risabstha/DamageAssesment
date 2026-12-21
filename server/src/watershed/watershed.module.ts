@@ -7,6 +7,7 @@ import { WatershedController } from './watershed.controller.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ReportEntity } from '../database/entities/report.entity.js';
 import { ReportsService } from './reports.service.js';
+import { WatershedRepository } from './watershed.respository.js';
 
 @Module({
   imports: [AuthModule, TypeOrmModule.forFeature([ReportEntity])],
@@ -16,6 +17,7 @@ import { ReportsService } from './reports.service.js';
     UploadService,
     RiverStreamsService,
     ReportsService,
+    WatershedRepository,
   ],
 })
 export class WatershedModule {}

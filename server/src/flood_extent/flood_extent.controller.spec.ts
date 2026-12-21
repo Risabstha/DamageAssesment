@@ -14,6 +14,8 @@ import { FloodExtentController, FloodResultController } from './flood_extent.con
 import { FloodExtentService } from './flood_extent.service.js';
 import { FloodUploadInterceptor } from './flood_extent.upload.js';
 import { FloodExtentRepository } from './flood_extent.repository.js';
+import { FloodExtentReportService } from './flood_extent_report.service.js';
+import { RolesGuard } from '../common/guards/roles/roles.guard.js';
 
 describe('FloodExtentController', () => {
   it('requires authentication and passes the authenticated user to analysis', async () => {
@@ -28,6 +30,7 @@ describe('FloodExtentController', () => {
         AuthGuard,
         { provide: AuthService, useValue: { requireUser } },
         FloodUploadInterceptor,
+        { provide: FloodExtentReportService, useValue: {} },
         { provide: FloodExtentService, useValue: { analyze, createUploadJob: () => ({ jobId: 'job', inputDir: root }) } },
       ],
     }).compile();
@@ -57,6 +60,7 @@ describe('FloodExtentController', () => {
       controllers: [FloodExtentController],
       providers: [
         AuthGuard, FloodUploadInterceptor, FloodExtentService,
+        { provide: FloodExtentReportService, useValue: {} },
         { provide: AuthService, useValue: { requireUser: vi.fn().mockResolvedValue({ id: 42 }) } },
         { provide: FloodExtentRepository, useValue: {} },
       ],
@@ -132,6 +136,7 @@ describe('FloodExtentController', () => {
       controllers: [FloodExtentController],
       providers: [
         AuthGuard,
+        { provide: FloodExtentReportService, useValue: {} },
         { provide: AuthService, useValue: { requireUser } },
         { provide: FloodExtentService, useValue: { recalculate } },
       ],
@@ -151,6 +156,68 @@ describe('FloodExtentController', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('enforces report ownership and admin roles on management routes', async () => {
+    const job = 'c93ea9b1-a319-4040-9817-5e86144c30a0';
+    const requireUser = vi.fn().mockResolvedValue({ id: 42, role: 'user' });
+    const renameByOwner = vi.fn().mockResolvedValue({ affected: 1 });
+    const deleteByOwner = vi.fn().mockResolvedValue([job]);
+    const adminList = vi.fn().mockResolvedValue({ rows: [], total: 0 });
+    const adminDeleteMany = vi.fn().mockResolvedValue([job]);
+    const cleanupUploadJob = vi.fn();
+    const module = await Test.createTestingModule({
+      controllers: [FloodExtentController],
+      providers: [
+        AuthGuard, RolesGuard, FloodExtentReportService,
+        { provide: AuthService, useValue: { requireUser } },
+        { provide: FloodExtentService, useValue: { cleanupUploadJob } },
+        { provide: FloodExtentRepository, useValue: { renameByOwner, deleteByOwner, adminList, adminDeleteMany } },
+      ],
+    }).compile();
+    const app = module.createNestApplication();
+    await app.init();
+    try {
+      await request(app.getHttpServer()).put(`/api/flood-extent/report/${job}/rename`)
+        .send({ name: '  Flood report  ' }).expect(200).expect({ success: true, name: 'Flood report' });
+      expect(renameByOwner).toHaveBeenCalledWith(job, 42, 'Flood report');
+      await request(app.getHttpServer()).put(`/api/flood-extent/report/${job}/rename`).send({ name: ' ' }).expect(400);
+      await request(app.getHttpServer()).get('/api/flood-extent/admin/reports/1/10').expect(403);
+      await request(app.getHttpServer()).delete('/api/flood-extent/admin/reports/many').send({ ids: [job] }).expect(403);
+      expect(adminList).not.toHaveBeenCalled();
+      expect(adminDeleteMany).not.toHaveBeenCalled();
+      requireUser.mockResolvedValue({ id: 43, role: 'admin' });
+      await request(app.getHttpServer()).get('/api/flood-extent/admin/reports/by-email/2/5')
+        .query({ email: 'owner@example.com' }).expect(200);
+      expect(adminList).toHaveBeenCalledWith('admin', { page: 2, limit: 5 }, 'owner@example.com');
+      await request(app.getHttpServer()).delete('/api/flood-extent/admin/reports/many').send({ ids: [job] }).expect(403);
+      requireUser.mockResolvedValue({ id: 44, role: 'superadmin' });
+      await request(app.getHttpServer()).delete('/api/flood-extent/admin/reports/many').send({ ids: [job, job] }).expect(400);
+      await request(app.getHttpServer()).delete('/api/flood-extent/admin/reports/many')
+        .send({ ids: [job] }).expect(200).expect({ success: true, deleted: 1 });
+      expect(cleanupUploadJob).toHaveBeenCalledWith(job);
+      await request(app.getHttpServer()).delete(`/api/flood-extent/${job}`).expect(200);
+      expect(deleteByOwner).toHaveBeenCalledWith(job, 44);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('reports file cleanup failures after attempting all deleted jobs', async () => {
+    const cleanupUploadJob = vi.fn().mockImplementationOnce(() => { throw new Error('disk error'); });
+    const reports = { adminDeleteMany: vi.fn().mockResolvedValue(['first', 'second']) };
+    const module = await Test.createTestingModule({
+      providers: [
+        FloodExtentReportService,
+        { provide: FloodExtentService, useValue: { cleanupUploadJob } },
+        { provide: FloodExtentRepository, useValue: reports },
+      ],
+    }).compile();
+    const service = module.get(FloodExtentReportService);
+    await expect(service.adminDeleteMany(['first', 'second']))
+      .rejects.toThrow('Reports were deleted, but files could not be removed for: first');
+    expect(cleanupUploadJob).toHaveBeenCalledTimes(2);
+    expect(cleanupUploadJob).toHaveBeenLastCalledWith('second');
   });
 
   it('requires a valid owner session for both result URL forms', async () => {

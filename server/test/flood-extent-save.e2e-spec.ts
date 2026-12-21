@@ -42,7 +42,8 @@ describe('saved flood analysis', () => {
       }
 
       const repository = database.getRepository(FloodExtentEntity);
-      const service = new FloodExtentService(new FloodExtentRepository(repository));
+      const floodRepository = new FloodExtentRepository(repository);
+      const service = new FloodExtentService(floodRepository);
       const analyze = (config: AnalyzeFloodDto, files: UploadedFields, userId: number) => {
         const { jobId, inputDir } = service.createUploadJob();
         for (const file of Object.values(files).flat()) {
@@ -120,9 +121,11 @@ describe('saved flood analysis', () => {
       const restored = await service.recalculate(result.jobId, { threshold: 0.1, minPixels: 1 }, 42);
       expect(restored.polygons).toBe(1);
       const beforeFailure = await repository.findOneByOrFail({ public_id: result.jobId });
-      vi.spyOn(repository, 'save').mockImplementationOnce(async () => {
-        throw new Error('Database unavailable');
-      });
+      const withLockedOwner = floodRepository.withLockedOwner.bind(floodRepository);
+      vi.spyOn(floodRepository, 'withLockedOwner').mockImplementationOnce((jobId, userId, action) =>
+        withLockedOwner(jobId, userId, (record) => action(record, async () => {
+          throw new Error('Database unavailable');
+        })));
       await expect(service.recalculate(result.jobId, { threshold: 0.9, minPixels: 1 }, 42))
         .rejects.toThrow('Database unavailable');
       const afterFailure = await repository.findOneByOrFail({ public_id: result.jobId });
