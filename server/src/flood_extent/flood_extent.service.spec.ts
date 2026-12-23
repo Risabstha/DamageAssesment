@@ -98,6 +98,24 @@ describe('FloodExtentService', () => {
     const hole = new Uint8Array([1, 1, 1, 1, 0, 1, 1, 1, 1]);
     removeSmallFloodPatches(hole, 3, 2);
     expect(Array.from(hole)).toEqual([1, 1, 1, 1, 0, 1, 1, 1, 1]);
+    const mixed = new Uint8Array([1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0]);
+    removeSmallFloodPatches(mixed, 4, 2);
+    expect(Array.from(mixed)).toEqual([1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0]);
+  });
+
+  it('visits retained flood patches in linear time', () => {
+    const width = 32;
+    const pixels = new Uint8Array(width * width).fill(1);
+    let reads = 0;
+    const tracked = new Proxy(pixels, {
+      get(target, property) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) reads++;
+        return Reflect.get(target, property, target);
+      },
+    });
+    removeSmallFloodPatches(tracked, width, 2);
+    expect(pixels.every(value => value === 1)).toBe(true);
+    expect(reads).toBeLessThan(pixels.length * 12);
   });
 
   it('samples every seventh valid pixel for Otsu and rejects an empty sample', () => {

@@ -49,6 +49,24 @@ describe('intersection endpoints', () => {
     expect(response.body.report_public_id).toBe('fa4bfddd-df31-4b52-aab3-bc3800952d4d');
   });
 
+  it('returns and saves metadata on the result GeoJSON without affecting geometry validation', async () => {
+    const response = await request(app.getHttpServer()).post('/api/watershed/analyze')
+      .send({ geometry: { ...square(83), metadata: { source: ['untrusted'] } } }).expect(201);
+    expect(response.body.geometry).toMatchObject({
+      type: 'Polygon',
+      coordinates: square(83).coordinates,
+      metadata: {
+        source: ['Google', 'OpenStreetMap (OSM)', 'Microsoft', 'Meta'],
+        data_provider: 'Antarikchya Pratisthan Nepal (APN)',
+        description: 'Geospatial data for post-disaster damage assessment and impact analysis.',
+        methodology: 'Assessment of selected areas using geospatial information, including building footprints, population distribution, administrative ward boundaries, and other relevant geographic features.',
+      },
+    });
+    expect(save.mock.calls[0][2]).toEqual(response.body.geometry);
+    expect(save.mock.calls[0][3]).toEqual(response.body.results);
+    expect(JSON.parse(analysis.validate(save.mock.calls[0][2]).toJSON())).toEqual(square(83));
+  });
+
   it('rejects non-overlap before analysis', async () => {
     await request(app.getHttpServer()).post('/api/watershed/analyze')
       .send({ geometries: [square(83), square(85)] }).expect(400);

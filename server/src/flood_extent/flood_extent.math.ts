@@ -66,7 +66,12 @@ export function removeSmallFloodPatches(mask: Uint8Array, width: number, minPixe
       if (position >= width) visit(position - width);
       if (position + width < mask.length) visit(position + width);
     }
-    const value = tail >= minPixels ? 1 : 0;
-    for (let i = 0; i < tail; i++) mask[queue[i]] = value;
+    // Keep retained pixels marked until every component has been visited.
+    if (tail < minPixels) {
+      for (let i = 0; i < tail; i++) mask[queue[i]] = 0;
+    }
+  }
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i] === 2) mask[i] = 1;
   }
 }

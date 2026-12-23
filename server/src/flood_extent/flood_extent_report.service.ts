@@ -13,6 +13,41 @@ export class FloodExtentReportService {
     private readonly floodExtent: FloodExtentService,
   ) {}
 
+  async list(userId: number, pagination: PaginationInput) {
+    const { rows, total } = await this.reports.listByOwner(userId, pagination);
+    return {
+      reports: rows.map(row => ({
+        ...row,
+        created_at: this.formatDate(row.created_at),
+        updated_at: this.formatDate(row.updated_at),
+      })),
+      ...pagination,
+      total,
+      totalPages: Math.ceil(total / pagination.limit),
+    };
+  }
+
+  async detail(userId: number, id: string) {
+    const report = await this.reports.findByOwner(id, userId);
+    if (!report) throw new NotFoundException('Flood analysis not found');
+    const sources = report.input_sources;
+    return {
+      id: report.public_id,
+      name: report.name,
+      spectral_indices: report.spectral_indices,
+      created_at: this.formatDate(report.created_at),
+      updated_at: this.formatDate(report.updated_at),
+      geometry: report.geometry,
+      results: report.results,
+      inputs: sources ? {
+        mode: sources.a.path === sources.b.path ? 'stack' : 'bands',
+        firstBand: sources.a.band,
+        secondBand: sources.b.band,
+        hasAoi: sources.aoi !== null,
+      } : null,
+    };
+  }
+
   async rename(userId: number, id: string, name: string) {
     const result = await this.reports.renameByOwner(id, userId, name);
     if (!result.affected) throw new NotFoundException('Flood analysis not found');

@@ -183,7 +183,7 @@ export class FloodExtentService {
 
       const gridSrs = dsA.srs;                                  //* Extracts the spatial reference system (SRS)/(CRS) from the prepared grid of Raster A.
       if (!gridSrs)
-        throw new BadRequestException(`Raster has no CRS: ${sources.a.path}`);
+        throw new BadRequestException(`Raster has no CRS`);
 
       const grid: Grid = {                                      //* Creates a standardized grid object. It is done Because Raster B needs to be aligned to Raster A's grid before pixel-by-pixel comparison.
         width: dsA.rasterSize.x,

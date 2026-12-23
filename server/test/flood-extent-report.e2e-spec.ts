@@ -21,6 +21,7 @@ import { FloodExtentController } from '../src/flood_extent/flood_extent.controll
 import { FloodExtentRepository } from '../src/flood_extent/flood_extent.repository.js';
 import { FloodExtentService } from '../src/flood_extent/flood_extent.service.js';
 import { FloodExtentReportService } from '../src/flood_extent/flood_extent_report.service.js';
+import gdal from '../src/watershed/gdal.js';
 import { closeTestDatabase, createTestDatabase } from './postgres.js';
 
 describe('flood report management', () => {
@@ -77,6 +78,51 @@ describe('flood report management', () => {
     if (root) rmSync(root, { recursive: true, force: true });
   });
 
+  it('lists only the owner’s newest reports and opens saved job data', async () => {
+    const reports = database.getRepository(FloodExtentEntity);
+    const saved: FloodExtentEntity[] = [];
+    for (let index = 0; index < 12; index++) {
+      saved.push(await reports.save({
+        user_id: owner.id, name: `Flood ${index}`, spectral_indices: 'NDWI',
+        resulting_image: { preview_img: '/private/preview.png', shapefile: null, masktif: null, geojson: null },
+        input_sources: { a: { path: '/private/a.tif', band: 1 }, b: { path: '/private/b.tif', band: 1 }, aoi: null },
+        geometry: { type: 'FeatureCollection', features: [] }, results: { threshold: index / 20 },
+        created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, Math.min(index, 10))),
+      }));
+    }
+    const otherReport = await reports.save({
+      user_id: other.id, name: 'Other user', spectral_indices: 'NDWI',
+      resulting_image: { preview_img: null, shapefile: null, masktif: null, geojson: null },
+      input_sources: null, geometry: {}, results: {},
+    });
+    const server = app.getHttpServer();
+    const as = (name: string) => ({ 'x-test-user': name });
+    try {
+      const first = await request(server).get('/api/flood-extent/history/1/10').set(as('owner')).expect(200);
+      expect(first.body).toMatchObject({ total: 12, page: 1, limit: 10, totalPages: 2 });
+      expect(first.body.reports.map((report: { id: string }) => report.id))
+        .toEqual(saved.slice(2).reverse().map(report => report.public_id));
+      const second = await request(server).get('/api/flood-extent/history/2/10').set(as('owner')).expect(200);
+      expect(second.body.reports.map((report: { id: string }) => report.id))
+        .toEqual(saved.slice(0, 2).reverse().map(report => report.public_id));
+      const detail = await request(server).get(`/api/flood-extent/report/${saved[0].public_id}`).set(as('owner')).expect(200);
+      expect(detail.body).toMatchObject({
+        id: saved[0].public_id, name: 'Flood 0', geometry: { type: 'FeatureCollection', features: [] },
+        results: { threshold: 0 }, inputs: { mode: 'bands', firstBand: 1, secondBand: 1, hasAoi: false },
+      });
+      expect(JSON.stringify(detail.body)).not.toContain('/private/');
+      await request(server).get(`/api/flood-extent/report/${saved[0].public_id}`).set(as('other')).expect(404);
+      await request(server).get(`/api/flood-extent/report/${otherReport.public_id}`).set(as('owner')).expect(404);
+      for (const report of saved.slice(0, 2)) {
+        await request(server).delete(`/api/flood-extent/report/${report.public_id}`).set(as('owner')).expect(200);
+      }
+      const afterDelete = await request(server).get('/api/flood-extent/history/1/10').set(as('owner')).expect(200);
+      expect(afterDelete.body).toMatchObject({ total: 10, totalPages: 1 });
+    } finally {
+      for (const report of [...saved, otherReport]) await reports.delete(report.id);
+    }
+  });
+
   it('scopes management, protects superadmin reports and removes files after atomic deletes', async () => {
     const reports = database.getRepository(FloodExtentEntity);
     const make = async (userId: number) => {
@@ -95,8 +141,8 @@ describe('flood report management', () => {
     const server = app.getHttpServer();
     const as = (name: string) => ({ 'x-test-user': name });
 
-    await request(server).delete(`/api/flood-extent/${first.public_id}`).expect(401);
-    await request(server).delete(`/api/flood-extent/${first.public_id}`).set(as('other')).expect(404);
+    await request(server).delete(`/api/flood-extent/report/${first.public_id}`).expect(401);
+    await request(server).delete(`/api/flood-extent/report/${first.public_id}`).set(as('other')).expect(404);
     await request(server).put(`/api/flood-extent/report/${first.public_id}/rename`).set(as('other'))
       .send({ name: 'Other name' }).expect(404);
     expect(existsSync(join(root, first.public_id, 'preview.png'))).toBe(true);
@@ -156,5 +202,54 @@ describe('flood report management', () => {
     }
     expect(await deletion).toEqual([report.public_id]);
     expect(await reports.findOneBy({ id: report.id })).toBeNull();
+  });
+
+  it('recalculates a retained flood patch and saves a new result revision', async () => {
+    const reports = database.getRepository(FloodExtentEntity);
+    const report = await reports.save({
+      user_id: owner.id, name: 'Recalculation', spectral_indices: 'NDWI',
+      resulting_image: { preview_img: null, shapefile: null, masktif: null, geojson: null },
+      input_sources: null, geometry: {}, results: {},
+    });
+    const jobDir = join(root, report.public_id);
+    const inputDir = join(jobDir, 'inputs');
+    const stack = join(inputDir, 'a.tif');
+    mkdirSync(inputDir, { recursive: true });
+    try {
+      const dataset = gdal.open(stack, 'w', 'GTiff', 64, 64, 2, gdal.GDT_Float32);
+      try {
+        dataset.srs = gdal.SpatialReference.fromEPSG(32645);
+        dataset.geoTransform = [300000, 30, 0, 3200000, 0, -30];
+        dataset.bands.get(1).pixels.write(0, 0, 64, 64, new Float32Array(64 * 64).fill(3));
+        dataset.bands.get(2).pixels.write(0, 0, 64, 64, new Float32Array(64 * 64).fill(1));
+      } finally {
+        dataset.close();
+      }
+      await reports.update(report.id, {
+        input_sources: { a: { path: stack, band: 1 }, b: { path: stack, band: 2 }, aoi: null },
+      });
+      const response = await request(app.getHttpServer())
+        .post(`/api/flood-extent/${report.public_id}/recalculate`)
+        .set('x-test-user', 'owner')
+        .send({ threshold: 0.1, minPixels: 20 })
+        .expect(201);
+      expect(response.body).toMatchObject({
+        jobId: report.public_id, index: 'NDWI', threshold: 0.1,
+        minPixels: 20, polygons: 1,
+      });
+      expect(response.body.files.preview).toMatch(new RegExp(`/results/${report.public_id}/[^/]+/preview\\.png$`));
+      const saved = await reports.findOneByOrFail({ id: report.id });
+      expect(saved.results).toEqual(response.body);
+      expect(saved.input_sources?.a.path).toBe(stack);
+      expect(saved.resulting_image?.preview_img && existsSync(saved.resulting_image.preview_img)).toBe(true);
+      await request(app.getHttpServer())
+        .post(`/api/flood-extent/${report.public_id}/recalculate`)
+        .set('x-test-user', 'other')
+        .send({ threshold: 0.1, minPixels: 20 })
+        .expect(404);
+    } finally {
+      await reports.delete(report.id);
+      rmSync(jobDir, { recursive: true, force: true });
+    }
   });
 });

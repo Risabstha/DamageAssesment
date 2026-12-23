@@ -18,6 +18,64 @@ import { FloodExtentReportService } from './flood_extent_report.service.js';
 import { RolesGuard } from '../common/guards/roles/roles.guard.js';
 
 describe('FloodExtentController', () => {
+  it('restricts history and report details to the authenticated owner', async () => {
+    const job = 'c93ea9b1-a319-4040-9817-5e86144c30a0';
+    const requireUser = vi.fn()
+      .mockRejectedValueOnce(new UnauthorizedException('Please sign in.'))
+      .mockResolvedValue({ id: 42 });
+    const created = new Date('2026-01-01T10:00:00Z');
+    const rows = [{ id: job, name: 'Flood', spectral_indices: 'NDWI', created_at: created, updated_at: created }];
+    const listByOwner = vi.fn().mockResolvedValue({ rows, total: 11 });
+    const findByOwner = vi.fn().mockImplementation((id: string, userId: number) =>
+      userId === 42 && id === job ? {
+        id: 123, public_id: job, user_id: 42, name: 'Flood', spectral_indices: 'NDWI',
+        input_sources: { a: { path: '/private/stack.tif', band: 2 }, b: { path: '/private/stack.tif', band: 4 }, aoi: '/private/aoi.geojson' },
+        resulting_image: { preview_img: '/private/preview.png' },
+        geometry: { type: 'FeatureCollection', features: [] },
+        results: { jobId: job }, created_at: created, updated_at: created,
+      } : null,
+    );
+    const module = await Test.createTestingModule({
+      controllers: [FloodExtentController],
+      providers: [
+        AuthGuard, FloodExtentReportService,
+        { provide: AuthService, useValue: { requireUser } },
+        { provide: FloodExtentService, useValue: {} },
+        { provide: FloodExtentRepository, useValue: { listByOwner, findByOwner } },
+      ],
+    }).compile();
+    const app = module.createNestApplication();
+    await app.init();
+    try {
+      const server = app.getHttpServer();
+      await request(server).get('/api/flood-extent/history/1/10').expect(401);
+      const history = await request(server).get('/api/flood-extent/history/2/10').expect('Cache-Control', 'private, no-store').expect(200);
+      expect(listByOwner).toHaveBeenCalledWith(42, { page: 2, limit: 10 });
+      expect(history.body).toMatchObject({ page: 2, limit: 10, total: 11, totalPages: 2, reports: [{ id: job }] });
+      await request(server).get('/api/flood-extent/history/0/10').expect(400);
+      await request(server).get('/api/flood-extent/history/1/101').expect(400);
+      await request(server).get('/api/flood-extent/report/not-a-uuid').expect(400);
+      const detail = await request(server).get(`/api/flood-extent/report/${job}`).expect('Cache-Control', 'private, no-store').expect(200);
+      expect(findByOwner).toHaveBeenCalledWith(job, 42);
+      expect(detail.body).toMatchObject({
+        id: job, name: 'Flood', geometry: { type: 'FeatureCollection', features: [] },
+        results: { jobId: job }, inputs: { mode: 'stack', firstBand: 2, secondBand: 4, hasAoi: true },
+      });
+      expect(JSON.stringify(detail.body)).not.toContain('/private/');
+      expect(detail.body).not.toHaveProperty('user_id');
+      findByOwner.mockResolvedValueOnce({
+        public_id: job, name: 'Older report', spectral_indices: 'NDWI',
+        input_sources: null, geometry: {}, results: {}, created_at: created, updated_at: created,
+      });
+      const older = await request(server).get(`/api/flood-extent/report/${job}`).expect(200);
+      expect(older.body.inputs).toBeNull();
+      requireUser.mockResolvedValue({ id: 43 });
+      await request(server).get(`/api/flood-extent/report/${job}`).expect(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('requires authentication and passes the authenticated user to analysis', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flood-controller-'));
     const requireUser = vi.fn()
@@ -196,7 +254,7 @@ describe('FloodExtentController', () => {
       await request(app.getHttpServer()).delete('/api/flood-extent/admin/reports/many')
         .send({ ids: [job] }).expect(200).expect({ success: true, deleted: 1 });
       expect(cleanupUploadJob).toHaveBeenCalledWith(job);
-      await request(app.getHttpServer()).delete(`/api/flood-extent/${job}`).expect(200);
+      await request(app.getHttpServer()).delete(`/api/flood-extent/report/${job}`).expect(200);
       expect(deleteByOwner).toHaveBeenCalledWith(job, 44);
     } finally {
       await app.close();

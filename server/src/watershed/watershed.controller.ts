@@ -93,7 +93,18 @@ export class WatershedController {
       : this.analysis.validateBoundaries(body.boundary);
     const geometry = this.analysis.intersection(boundaries); //* Gets geoJson with "geometry" (contains the co-ordinates) and "name" (contains the name of file) properties
     const { results, layers } = this.analysis.analyze(geometry);
-    const geojson: unknown = JSON.parse(geometry.toJSON());
+    const geojson = {
+      ...(JSON.parse(geometry.toJSON()) as {
+        type: string;
+        coordinates: unknown[];
+      }),
+      metadata: {
+        source: process.env.GEOJSON_METADATA_SOURCE,
+        data_provider: process.env.GEOJSON_METADATA_DATA_PROVIDER,
+        description: process.env.GEOJSON_METADATA_DESCRIPTION,
+        methodology: process.env.GEOJSON_METADATA_METHODOLOGY,
+      },
+    };
     const user = await this.auth.current(req);
     const report = await this.reports.save(
       user?.id ?? null,
@@ -185,15 +196,17 @@ export class WatershedController {
     return this.reports.rename(req.user.id, id, name);
   }
 
-
   //? Admin & Superadmin endpoints
   @Get('admin/reports/:page/:limit')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(['admin', 'superadmin'])
-  adminReports(@Req() req: AuthenticatedRequest, @Param(LimitedPaginationParamsPipe) pagination: HistoryInput) {
+  adminReports(
+    @Req() req: AuthenticatedRequest,
+    @Param(LimitedPaginationParamsPipe) pagination: HistoryInput,
+  ) {
     return this.reports.adminList(req.user.role, pagination);
   }
-  
+
   @Get('admin/reports/by-email/:page/:limit')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(['admin', 'superadmin'])

@@ -18,6 +18,14 @@ export interface AdminFloodRow {
   updated_at: Date;
 }
 
+export interface OwnerFloodRow {
+  id: string;
+  name: string;
+  spectral_indices: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
 type FloodExtentData = Pick<
   FloodExtentEntity,
   'public_id' | 'user_id' | 'name' | 'resulting_image' |
@@ -33,6 +41,21 @@ export class FloodExtentRepository {
 
   findByOwner(publicId: string, userId: number) {
     return this.floodExtents.findOneBy({ public_id: publicId, user_id: userId });
+  }
+
+  async listByOwner(userId: number, { page, limit }: PaginationInput) {
+    const query = this.floodExtents.createQueryBuilder('report')
+      .select('report.public_id', 'id')
+      .addSelect('report.name', 'name')
+      .addSelect('report.spectral_indices', 'spectral_indices')
+      .addSelect('report.created_at', 'created_at')
+      .addSelect('report.updated_at', 'updated_at')
+      .where('report.user_id = :userId', { userId });
+    const total = await query.getCount();
+    const rows = await query.orderBy('report.created_at', 'DESC')
+      .addOrderBy('report.id', 'DESC')
+      .offset((page - 1) * limit).limit(limit).getRawMany<OwnerFloodRow>();
+    return { rows, total };
   }
 
   save(data: FloodExtentData) {

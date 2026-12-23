@@ -14,6 +14,7 @@ import {
   Put,
   Delete,
   Query,
+  Header,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { FloodExtentService } from './flood_extent.service.js';
@@ -41,6 +42,26 @@ export class FloodExtentController {
   //--------------------------------------------------------
   //? user Endpoint
   //--------------------------------------------------------
+
+  @Get('history/:page/:limit')
+  @UseGuards(AuthGuard)
+  @Header('Cache-Control', 'private, no-store')
+  history(
+    @Req() req: AuthenticatedRequest,
+    @Param(LimitedPaginationParamsPipe) pagination: PaginationInput,
+  ) {
+    return this.reports.list(req.user.id, pagination);
+  }
+
+  @Get('report/:jobId')
+  @UseGuards(AuthGuard)
+  @Header('Cache-Control', 'private, no-store')
+  detail(
+    @Req() req: AuthenticatedRequest,
+    @Param('jobId', new ParseUUIDPipe({ version: '4' })) jobId: string,
+  ) {
+    return this.reports.detail(req.user.id, jobId);
+  }
 
   //? Endpoint to analyze flood extent based on uploaded files and configuration
   //? @UploadedFiles() files: UploadedFields -> Extracts uploaded files from the request.
