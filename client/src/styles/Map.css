@@ -1,0 +1,14 @@
+/* Position Leaflet Draw toolbar at middle-left */
+.leaflet-draw {
+  position: absolute;
+  top: 120px;
+  left: 0px;
+  /* transform: translateY(-50%); */
+}
+
+.leaflet-control-zoom {
+  position: absolute;
+  top: 45px;
+  left: 0px;
+  /* transform: translateY(-50%); */
+}

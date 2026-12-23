@@ -224,7 +224,8 @@ export function createHydrologyStationLayer(
       error = data.failed_station_ids.length > 0 || missing;
 
       message = error
-        ? `Some station data is unavailable or stale (${data.stations.length}/${data.expected_station_count} available).`
+        // ? `Some station data is unavailable or stale (${data.stations.length}/${data.expected_station_count} available).`
+        ? `Some station data is unavailable.`
         : "";
     } catch (failure: unknown) {
       if (disposed || request.signal.aborted) return;

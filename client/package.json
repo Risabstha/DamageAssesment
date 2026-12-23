@@ -10,7 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
     "@mapbox/shp-write": "^0.4.3",
+    "@mui/material": "^9.6.0",
     "axios": "^1.13.2",
     "jwt-decode": "^4.0.0",
     "leaflet": "^1.9.4",

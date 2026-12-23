@@ -14,6 +14,30 @@ export function extractGeometry(value: unknown): Geometry {
   throw new Error("Expected a Polygon or MultiPolygon.");
 }
 
+export function combineFloodExtent(value: unknown): GeoJSON.MultiPolygon {
+  if (
+    !value || typeof value !== "object" || !("type" in value) ||
+    value.type !== "FeatureCollection" || !("features" in value) ||
+    !Array.isArray(value.features) || value.features.length === 0
+  ) {
+    throw new Error("Flood result contains no polygon features.");
+  }
+  const coordinates: GeoJSON.MultiPolygon["coordinates"] = [];
+  for (const feature of value.features) {
+    if (!feature || typeof feature !== "object" || feature.type !== "Feature") {
+      throw new Error("Flood result contains an invalid feature.");
+    }
+    const geometry: unknown = feature.geometry;
+    if (!geometry || typeof geometry !== "object" || !isGeometry(geometry)) {
+      throw new Error("Expected a Polygon or MultiPolygon.");
+    }
+    if (geometry.type === "Polygon") coordinates.push(geometry.coordinates);
+    else for (const polygon of geometry.coordinates) coordinates.push(polygon);
+  }
+  if (coordinates.length === 0) throw new Error("Flood result contains no polygons.");
+  return { type: "MultiPolygon", coordinates };
+}
+
 function isGeometry(value: object): value is Geometry {
   return (
     "type" in value &&

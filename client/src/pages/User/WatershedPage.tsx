@@ -2,11 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../api/Api";
 import * as authApi from "../../api/Auth/UserAuthApi";
 import * as watershedApi from "../../api/watershed/WatershedApi";
-import BoundaryControls from "../../components/watershed/BoundaryControls";
-import ResultSummary from "../../components/watershed/ResultSummary";
+import * as floodApi from "../../api/FloodExtent/FloodExtent";
+import { combineFloodExtent } from "../../utils/geometry";
 import ReportPreview from "../../components/watershed/ReportPreview";
 import AuthModal from "../../Auth/AuthModal";
-import SavedReports from "../../components/watershed/SavedReports";
 import Map from "../../components/watershed/Map";
 import type { MapHandle } from "../../components/watershed/Map";
 import WatershedLayout from "../../layouts/watershed/WatershedLayout";
@@ -19,9 +18,15 @@ import type {
 } from "../../types/watershed";
 import type { BaseMap } from "../../utils/watershed/baseMap";
 import { toast } from "react-toastify";
+import RightNav from "../../layouts/Nav/RightNav";
+import RightFloodExtent from "../../layouts/Floodextent/RightFloodExtent";
+import SideNav from "../../layouts/watershed/SideNav";
+import type { WatershedSection } from "../../layouts/watershed/SideNav";
+import { useAccount } from "../../stores/AccountContext";
 
 const REPORTS_PER_PAGE = 10;
 const MAX_BOUNDARIES = 3;
+
 
 //?  "geometry" is GeoJSON Polygon or MultiPolygon  |||   "label" is the human-readable name shown in the UI for each polygon in the boundary list
 //?  Where each label comes from
@@ -37,6 +42,9 @@ const EMPTY_HISTORY: ReportHistory = {
 };
 
 export default function WatershedPage() {
+
+  const { account, setAccount } = useAccount();
+
   const mapRef = useRef<MapHandle>(null);
   const previewTrigger = useRef<HTMLElement | null>(null);
   const previewRequest = useRef(0);
@@ -46,12 +54,12 @@ export default function WatershedPage() {
   const busyRef = useRef(false);
   const [name, setName] = useState("");
   const [results, setResults] = useState<Results | null>(null);
+  const [section, setSection] = useState<WatershedSection>("analysis");
   const [reportId, setReportId] = useState<string | null>(null);
   const [history, setHistory] = useState<ReportHistory>(EMPTY_HISTORY);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [sessionLoading, setSessionLoading] = useState(true);
-  const [user, setUser] = useState<authApi.User | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);        //* indicates whether the application is currently busy with an operation (analysis, file conversion to geoJSON, add flood polygons), used to disable interactions accordingly
   const [message, setMessage] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewAuthOpen, setPreviewAuthOpen] = useState(false);
@@ -70,7 +78,6 @@ export default function WatershedPage() {
     }
   }, [message]);
 
-
   //? building footprints and ward boundaries belong to one analysis, so they are removed whenever its results are
   const clearLayers = useCallback(() => {
     layersRequest.current++;
@@ -84,6 +91,7 @@ export default function WatershedPage() {
       setSelections(next);
       setGeometry(null);
       setResults(null);
+      setSection("analysis");
       setReportId(null);
       clearLayers();
       mapRef.current?.showGeometries(
@@ -134,9 +142,9 @@ export default function WatershedPage() {
         );
       }
       if (nextHistory.total === 0) nextHistory = EMPTY_HISTORY;
-      setUser(
+      setAccount(
         session.id === null
-          ? null
+          ? null 
           : { username: session.username, email: session.email },
       );
       setHistory(nextHistory);
@@ -166,11 +174,11 @@ export default function WatershedPage() {
           : EMPTY_HISTORY;
 
         if (active) {
-          setUser(
-            session.id === null
-              ? null
-              : { username: session.username, email: session.email },
-          );
+           setAccount(
+        session.id === null
+          ? null
+          : { username: session.username, email: session.email },
+      );
 
           setHistory(history);
         }
@@ -201,6 +209,15 @@ export default function WatershedPage() {
     updateSelections([], false);
     setName("");
     setMessage("");
+  }
+
+  function clearResult() {
+    setResults(null);
+    setReportId(null);
+    setGeometry(null);
+    clearLayers();
+    setMessage("");
+    setSection("history");
   }
 
   // after file is selected auto upload to server for conversion to geometries
@@ -246,6 +263,39 @@ export default function WatershedPage() {
     }
   }
 
+  async function addFloodBoundary(path: string, label: string) {
+    if (busyRef.current) throw new Error("Wait for the current watershed operation to finish.");
+    if (selectionsRef.current.length >= MAX_BOUNDARIES) {
+      throw new Error("Select at most 3 polygons. Remove one before adding the flood extent.");
+    }
+    busyRef.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const blob = await floodApi.getResultFile(path);
+      let geojson: unknown;
+      try {
+        geojson = JSON.parse(await blob.text());
+      } catch {
+        throw new Error("Flood result is not valid GeoJSON.");
+      }
+      const geometry = combineFloodExtent(geojson);
+      const file = new File([JSON.stringify(geometry)], "flood-extent.geojson", { type: "application/geo+json" });
+      if (file.size > 20 * 1024 * 1024) {
+        throw new Error("Flood boundary is too large (maximum 20 MB).");
+      }
+      const { geometries } = await watershedApi.uploadBoundary(file);
+      if (geometries.length !== 1) throw new Error("Could not validate the flood boundary.");
+      if (selectionsRef.current.length >= MAX_BOUNDARIES) {
+        throw new Error("Select at most 3 polygons. Remove one before adding the flood extent.");
+      }
+      updateSelections([...selectionsRef.current, { geometry: geometries[0], label }], true);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   async function analyze() {
     if (busyRef.current) return;
     if (!selectionsRef.current.length) {
@@ -256,6 +306,7 @@ export default function WatershedPage() {
     setBusy(true);
     setMessage("");
     setResults(null);
+    setSection("analysis");
     clearLayers();
     try {
       const geometries = selectionsRef.current.map(
@@ -288,9 +339,10 @@ export default function WatershedPage() {
       const data = await watershedApi.analyzeWatershed(boundary); //* sends GeoJson with geometry and name
       showGeometry(data.geometry);
       setResults(data.results);
+      setSection("result");
       setReportId(data.report_public_id);
       setLayers(data.layers);
-      if (user) await refresh();
+      if (account) await refresh();
     } catch (error) {
       setMessage(errorMessage(error, "Analysis failed."));
     } finally {
@@ -299,9 +351,9 @@ export default function WatershedPage() {
     }
   }
 
-  function authenticated(user: authApi.User) {
+  function authenticated(account: authApi.User) {
     setMessage("");
-    setUser(user);
+    setAccount({ username: account.username, email: account.email });
     setHistory(EMPTY_HISTORY);
     void refresh().catch((error: unknown) => {
       setMessage(
@@ -313,18 +365,20 @@ export default function WatershedPage() {
     });
   }
 
-  async function logout() {
+  function signedOut() {
     previewRequest.current++;
     setPreviewChecking(false);
     setPreviewOpen(false);
+    setAccount(null);
+    setHistory(EMPTY_HISTORY);
+    clearBoundary();
+    setName("");
+  }
+
+  async function logout() {
     try {
       await authApi.logout();
-      // Clear local state immediately — don't wait for the network
-      setUser(null);
-      setHistory(EMPTY_HISTORY);
-      clearBoundary();
-      setName("");
-      // await refresh();
+      signedOut();
     } catch (error) {
       setMessage(errorMessage(error, "Could not sign out."));
     }
@@ -340,6 +394,7 @@ export default function WatershedPage() {
       setSelections(selectionsRef.current);
       showGeometry(report.geometry);
       setResults(report.results);
+      setSection("result");
       setReportId(report.id);
       setMessage("");
       clearLayers();
@@ -403,7 +458,7 @@ export default function WatershedPage() {
   }
 
   async function checkPreviewSession(print: boolean) {
-    if (!user || previewChecking) return;
+    if (!account || previewChecking) return;
     if (!print)
       previewTrigger.current =
         document.activeElement instanceof HTMLElement
@@ -416,7 +471,7 @@ export default function WatershedPage() {
       const session = await authApi.getSession();
       if (request !== previewRequest.current) return;
       if (session.id === null) {
-        setUser(null);
+        setAccount(null);
         setHistory(EMPTY_HISTORY);
         setPreviewOpen(false);
         setMessage(
@@ -425,7 +480,7 @@ export default function WatershedPage() {
         setPreviewAuthOpen(true);
         return;
       }
-      setUser({ username: session.username, email: session.email });
+      setAccount({ username: session.username, email: session.email });
       if (print) window.print();
       else setPreviewOpen(true);
     } catch (error) {
@@ -443,7 +498,7 @@ export default function WatershedPage() {
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    if (!user) {
+    if (!account) {
       setMessage("");
       setPreviewAuthOpen(true);
     } else {
@@ -451,65 +506,67 @@ export default function WatershedPage() {
     }
   }
 
+  // //-------------------------------------------------------------
+  // //? Right navigation panel for saved reports and result summary
+  // //-------------------------------------------------------------
+  // const navItems = [
+  //   { id: "flood", label: "Flood Extent", icon: <BigWave />},
+  //   { id: "building", label: "Building Detection", icon: <CpuAi /> },
+  //   { id: "twin", label: "Digital Twin", icon:<BoxDashed />}
+  // ];
+
+  // const [activeTab, setActiveTab] = useState("flood");
+
   return (
     <>
       <div
-        className={`${previewOpen || !user ? "print:hidden" : undefined} bg-white `}
+        className={`${previewOpen || !account ? "print:hidden" : undefined} bg-white `}
         inert={previewOpen}
       >
         <WatershedLayout
-          sidebar={
-            <>
-              <BoundaryControls
-                selections={selections}
-                busy={busy} //* whether an analysis is in progress
-                name={name} //* name of the report initially empty if new
-                onNameChange={setName} //* called when the report name changes and updates setName state
-                onFile={(selected) => void selectFile(selected)} //* called when a polygon file is selected and sends to server for file to geometry
-                onClear={clearBoundary} //* called to clear the polygon from the map
-                onRemove={(index) => {
-                  setMessage("");
-                  updateSelections(
-                    selectionsRef.current.filter((_, i) => i !== index),
-                    false,
-                  );
-                }}
-                onAnalyze={() => void analyze()} //* called to analyze the polygon
-              />
-              {message && (
-                <p
-                  role="alert"
-                  className="mt-2 mb-3 border-b mx-2 rounded-md bg-[#fff1ef] p-2.5 text-[.87rem] leading-[1.5] text-[#a33432] [overflow-wrap:anywhere]"
-                >
-                  {message}
-                </p>
-              )}
-              {results && (
-                <ResultSummary
-                  results={results}
-                  user={user?.username ?? null}
-                  reportId={reportId}
-                  busy={busy || sessionLoading || previewChecking}
-                  onSave={() => void analyze()}
-                  onPreview={openPreview}
-                />
-              )}
-
-              <SavedReports
-                user={user?.username ?? null}
-                reports={history.reports}
-                page={history.page}
-                totalPages={history.totalPages}
-                busy={busy || historyBusy || sessionLoading}
-                onPageChange={(page) => void changeHistoryPage(page)}
-                onAuthenticated={authenticated}
-                onLogout={() => void logout()}
-                onOpen={(id) => void getSavedReport(id)}
-                onRename={(report) => void renameReport(report)}
-                onDelete={(id) => void deleteReport(id)}
-              />
-            </>
-          }
+          sidebar={<SideNav
+            section={section}
+            onSectionChange={setSection}
+            selections={selections}
+            busy={busy}
+            name={name}
+            setName={setName}
+            setMessage={setMessage}
+            selectFile={selectFile}
+            clearBoundary={clearBoundary}
+            clearResult={clearResult}
+            updateSelections={updateSelections}
+            selectionsRef={selectionsRef}
+            analyze={analyze}
+            message={message}
+            results={results}
+            account={account}
+            reportId={reportId}
+            sessionLoading={sessionLoading}
+            previewChecking={previewChecking}
+            openPreview={openPreview}
+            history={history}
+            historyBusy={historyBusy}
+            changeHistoryPage={changeHistoryPage}
+            authenticated={authenticated}
+            logout={logout}
+            getSavedReport={getSavedReport}
+            renameReport={renameReport}
+            deleteReport={deleteReport}
+          />}
+          rightbar={<>
+            {/* onSignedOut - callback function triggered when the user signs out, used to handle any cleanup or state updates
+                onAuthenticated - callback function triggered when the user successfully authenticates, used to handle any state updates related to authentication.
+                busy - indicates whether the application is currently busy with an operation, used to disable logout when operation is ongoing
+            */}
+            <RightNav busy={busy} onAuthenticated={authenticated} onSignedOut={signedOut} />
+            <RightFloodExtent
+              key={account?.email ?? "signed-out"}
+              signedIn={account !== null}
+              watershedBusy={busy}
+              onUseBoundary={addFloodBoundary}
+            />
+          </>}
         >
           <Map
             ref={mapRef} //* polygon geometry is displayed and controlled through this ref
@@ -522,7 +579,7 @@ export default function WatershedPage() {
           />
         </WatershedLayout>
       </div>
-      {!user && (
+      {!account && (
         <p className="hidden print:block">
           Sign in to preview or print reports.
         </p>
@@ -531,14 +588,14 @@ export default function WatershedPage() {
         <AuthModal
           initialView="login"
           onClose={() => setPreviewAuthOpen(false)}
-          onAuthenticated={(user) => {
-            authenticated(user); //* after user sucessfully login : setUser is updated with username and user details
+          onAuthenticated={(account) => {
+            authenticated(account); //* after user sucessfully login : setAccount is updated with username and user details
             setPreviewError("");
             setPreviewOpen(true);
           }}
         />
       )}
-      {previewOpen && user && results && geometry && (
+      {previewOpen && account && results && geometry && (
         <ReportPreview
           geometry={geometry}
           results={results}

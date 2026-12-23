@@ -24,13 +24,29 @@ function donutSegment(start: number, end: number) {
   return `M ${point(19.5, start)} A 19.5 19.5 0 ${largeArc} 1 ${point(19.5, end)} L ${point(8.5, end)} A 8.5 8.5 0 ${largeArc} 0 ${point(8.5, start)} Z`;
 }
 
-function LulcChart({ items }: { items: Exclude<Results["lulc"], AnalysisError> }) {
-  if (items.some((item) => !Number.isFinite(item.percentage) || item.percentage < 0)) {
-    return <p role="alert" className="px-4 text-center text-[.8rem] text-[#a33432]">Chart unavailable: invalid land cover percentages.</p>;
+function LulcChart({
+  items,
+}: {
+  items: Exclude<Results["lulc"], AnalysisError>;
+}) {
+  if (
+    items.some(
+      (item) => !Number.isFinite(item.percentage) || item.percentage < 0,
+    )
+  ) {
+    return (
+      <p role="alert" className="px-4 text-center text-[.8rem] text-[#a33432]">
+        Chart unavailable: invalid land cover percentages.
+      </p>
+    );
   }
   const total = items.reduce((sum, item) => sum + item.percentage, 0);
   if (total <= 0) {
-    return <p role="alert" className="px-4 text-center text-[.8rem] text-[#a33432]">Chart unavailable: land cover percentages are zero.</p>;
+    return (
+      <p role="alert" className="px-4 text-center text-[.8rem] text-[#a33432]">
+        Chart unavailable: land cover percentages are zero.
+      </p>
+    );
   }
   const visible = items.filter((item) => item.percentage > 0);
   let offset = 0;
@@ -43,24 +59,52 @@ function LulcChart({ items }: { items: Exclude<Results["lulc"], AnalysisError> }
     >
       <title>Land use and land cover distribution</title>
       {visible.length === 1 ? (
-        <circle cx="22" cy="22" r="14" fill="none" stroke={visible[0].color} strokeWidth="11">
-          <title>{visible[0].class_name}: {visible[0].percentage}%</title>
+        <circle
+          cx="22"
+          cy="22"
+          r="14"
+          fill="none"
+          stroke={visible[0].color}
+          strokeWidth="11"
+        >
+          <title>
+            {visible[0].class_name}: {visible[0].percentage}%
+          </title>
         </circle>
       ) : (
         visible.map((item, index) => {
           const start = offset;
-          offset = index === visible.length - 1 ? 1 : offset + item.percentage / total;
+          offset =
+            index === visible.length - 1 ? 1 : offset + item.percentage / total;
           return (
-            <path key={item.class_name} d={donutSegment(start, offset)} fill={item.color}>
-              <title>{item.class_name}: {item.percentage}%</title>
+            <path
+              key={item.class_name}
+              d={donutSegment(start, offset)}
+              fill={item.color}
+            >
+              <title>
+                {item.class_name}: {item.percentage}%
+              </title>
             </path>
           );
         })
       )}
-      <text x="22" y="21" textAnchor="middle" dominantBaseline="middle" className="fill-[#103c47] text-[3px] font-bold">
+      <text
+        x="22"
+        y="21"
+        textAnchor="middle"
+        dominantBaseline="middle"
+        className="fill-[#103c47] text-[3px] font-bold"
+      >
         LULC
       </text>
-      <text x="22" y="25" textAnchor="middle" dominantBaseline="middle" className="fill-[#71858b] text-[1.7px]">
+      <text
+        x="22"
+        y="25"
+        textAnchor="middle"
+        dominantBaseline="middle"
+        className="fill-[#71858b] text-[1.7px]"
+      >
         {items.length} classes
       </text>
     </svg>
@@ -80,17 +124,40 @@ export default function ResultSummary({
     <section className="border-b mt-[0.8rem] border-[#dce5e8] px-6 py-[22px] [&_h2]:mb-3 [&_h2]:text-[1rem] [&_h2]:font-bold [&_h2]:tracking-[.07em] [&_h2]:uppercase">
       <h2>Result Summary</h2>
 
-      {!preview && <Button
-        className="mb-4 padding flex justify-self-end"
-        variant="secondary"
-        size="small"
-        disabled={busy}
-        onClick={onPreview}
-      >
-        Preview / print
-      </Button>}
+      <p className="my-4 rounded-sm border-l-4 border-[#103c47] bg-[#103c47]/4 px-3 py-2 text-[.8rem] text-[#103c47]">
+        <p className="mb-2 text-[.8rem] font-bold text-[#103c47]">
+          Note : Data Sources
+        </p>
+        <ul className=" ml-5 list-disc text-[.8rem] text-black">
+          {/* <li>Base map: Google, OpenStreetMap (OSM), Microsoft, and Meta.</li> */}
+          <li>
+            <span className="font-semibold text-[#103c47]">
+              Building footprints:
+            </span>{" "}
+            Google, OSM, Microsoft
+          </li>
+          <li>
+            <span className="font-semibold text-[#103c47]">Population:</span>{" "}
+            Meta
+          </li>
+          {/* <li><span className="font-semibold text-[#103c47]">Data provider:</span> Antarikchya Pratisthan Nepal (APN).</li> */}
+        </ul>
+      </p>
+      {!preview && (
+        <Button
+          className="mb-4 padding flex justify-self-end"
+          variant="secondary"
+          size="small"
+          disabled={busy}
+          onClick={onPreview}
+        >
+          Preview / print
+        </Button>
+      )}
       {!preview && !user && (
-        <p className="mb-4 text-[.8rem] text-[#60777d]">Sign in to preview or print reports.</p>
+        <p className="mb-4 text-[.8rem] text-[#60777d]">
+          Sign in to preview or print reports.
+        </p>
       )}
       {!preview && user && !reportId && (
         <Button
@@ -236,14 +303,18 @@ export default function ResultSummary({
             {results.wards.district_count} districts ·{" "}
             {results.wards.municipalities.length} municipalities
           </p>
-          <div className={`${preview ? "overflow-visible" : "overflow-hidden"} rounded-xl border border-[#dce5e8] bg-white shadow-sm print:overflow-visible`}>
+          <div
+            className={`${preview ? "overflow-visible" : "overflow-hidden"} rounded-xl border border-[#dce5e8] bg-white shadow-sm print:overflow-visible`}
+          >
             <div
               role="region"
               aria-label="Administrative wards"
               tabIndex={0}
-              className={preview
-                ? "grid auto-rows-auto print:block"
-                : "grid max-h-96 auto-rows-[6rem] overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#103c47] print:block print:max-h-none print:auto-rows-auto print:overflow-visible"}
+              className={
+                preview
+                  ? "grid auto-rows-auto print:block"
+                  : "grid max-h-96 auto-rows-[6rem] overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#103c47] print:block print:max-h-none print:auto-rows-auto print:overflow-visible"
+              }
             >
               {results.wards.wards.map((ward, index) => (
                 <div

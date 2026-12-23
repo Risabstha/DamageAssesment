@@ -14,6 +14,7 @@ import type {} from "leaflet-draw";
 import "leaflet-draw/dist/leaflet.draw-src.js";
 import "leaflet/dist/leaflet.css";
 import "leaflet-draw/dist/leaflet.draw.css";
+import "../../styles/Map.css";
 import type {
   AnalysisError,
   Geometry,
@@ -25,6 +26,7 @@ import { extractGeometry } from "../../utils/geometry";
 import { createBaseMap } from "../../utils/watershed/baseMap";
 import type { BaseMap } from "../../utils/watershed/baseMap";
 import Legend from "./Legend";
+import MapSearch from "./MapSearch";
 import MapAttribution from "./MapAttribution";                        //* when using OpenStreetMap data, you must provide proper attribution.
 import RiverStreamPanel from "../river_stream/RiverStreamPanel";
 import HydrologyStationDetails from "../stations/HydrologyStationDetails";
@@ -39,6 +41,7 @@ import {
   type StationLayerState,
   type StationDetailsTarget,
 } from "../stations/hydrologyStationLayer";
+import { useMenu } from "../../stores/menuContext";
 
 export type MapHandle = {
   showGeometry: (geometry: Geometry) => void;
@@ -108,6 +111,8 @@ const Map = forwardRef<MapHandle, Props>(function Map(
   { onDraw, overlay, baseMap, onBaseMapChange, layers, layersLoading },
   ref,
 ) {
+    const { menuOpen, setMenuOpen, toggleMenu, dmgAssessmentOpen, setDmgAssessmentOpen, toggleDmgAssessment } = useMenu(); 
+
   const mapElement = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layersRef = useRef<L.FeatureGroup | null>(null);
@@ -182,6 +187,7 @@ const Map = forwardRef<MapHandle, Props>(function Map(
     const map = L.map(mapElement.current).setView([28.2, 84.1], 8); //* L.map(...) creates the Leaflet map. setView sets its initial center and zoom.
     mapRef.current = map; //* keeps the map available to other functions without causing a React re-render.
 
+    
     //! Create pane and drawing controls
     //! A pane is a container that controls how layers are stacked; a layer is the actual map content.
     //! style.zIndex : A pane with a higher zIndex appears above one with a lower value
@@ -207,6 +213,8 @@ const Map = forwardRef<MapHandle, Props>(function Map(
       //! Drawing controls for the boundary layer and Leaflet includes zoom-in (+) and zoom-out (−) controls by default when you create a map using L.map()
       new L.Control.Draw({
         edit: { featureGroup: layers, edit: false, remove: false },
+            // position: "bottomleft",
+
         draw: {
           polygon: {},
           polyline: false,
@@ -218,6 +226,7 @@ const Map = forwardRef<MapHandle, Props>(function Map(
       }),
     );
 
+    
     /*
     ! When a polygon is drawn,
      * Leaflet creates a polygon layer, then this handler:
@@ -228,6 +237,8 @@ const Map = forwardRef<MapHandle, Props>(function Map(
     map.on(L.Draw.Event.CREATED, (event: L.LeafletEvent) => {
       const layer = (event as L.DrawEvents.Created).layer;
       onDraw(extractGeometry((layer as L.Polygon).toGeoJSON()));
+        // Open damage assessment panel
+  setDmgAssessmentOpen(true);
     });
 
     //!   preparing the page for the browser’s print dialog
@@ -488,6 +499,7 @@ const Map = forwardRef<MapHandle, Props>(function Map(
       <p className="hidden text-xs print:block">
         <MapAttribution baseMap={baseMap} />
       </p>
+      <MapSearch onSelect={(latitude, longitude) => mapRef.current?.setView([latitude, longitude], 14)} />
       {stationDetails.map(({ station, stale, tooltip }) =>
         createPortal(
           <HydrologyStationDetails station={station} stale={stale} />,

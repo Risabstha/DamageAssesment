@@ -19,9 +19,15 @@ Draw or upload up to three polygon boundaries, including a mixture of both. Each
 
 History loads 10 reports per page using `/api/watershed/history/:page/10`. Previous/Next controls change the 1-based page; renaming preserves the page, deleting the final item on a page moves back as needed, and newly saved reports return to page 1.
 
+The Damage Assessment panel starts on **Analysis** for boundary selection and new analyses. **History** contains saved reports. Completing an analysis or opening a saved report switches to **Result**, which is available only while results exist. Switching sections preserves the current boundary, report name and results; changing the boundary clears the result and returns to Analysis.
+
+Use **Clear** in Result to close the result, remove its analysis overlays and return to History. This preserves the selected boundaries, report name and saved reports.
+
 Use **Preview / print** on the results; if signed out, a sign-in dialog opens and the preview appears after successful login. The session is checked when opening the preview and again before printing or saving as PDF. Anonymous users can still analyze, but the normal page is hidden when printed. Its land-cover overlay and boundary are shown together on the selected base map, fitted with approximately 1rem padding. The preview includes all wards. Map tiles require an internet connection.
 
 The map's **Map layers** panel offers **OpenStreetMap** (the default) and **Satellite** (Esri World Imagery) base maps. Switching base maps preserves the selected boundary, land-cover overlay, rivers, and hydrology stations. Both base maps require an internet connection.
+
+Use the map search to find a place or address, then select a result to move the map. Submitted queries are sent to Esri's World Geocoding Service regardless of the base map; do not include personal information. Searches require an internet connection and are subject to Esri's service terms.
 
 ### OpenStreetMap tile usage
 
@@ -52,11 +58,19 @@ Station data is loaded from `/api/station/hydrology-stations`; reports, polygon 
 
 The API client uses the existing session cookie and request-verification header; it does not use the token authentication from the reference project.
 
+The **Flood Extent** tool requires signing in. Upload a multiband TIFF with 1-based band numbers, or separate TIFFs for the selected index; an optional GeoJSON area of interest must lie inside the imagery. Set a threshold from -1 to 1 and a nonnegative minimum-pixel count, then analyze. Sliders adjust the threshold and minimum pixels; the pixel slider covers 0–800, while the number field also accepts larger values. Flood history lists the newest reports first, ten per page; select one to reopen its saved results and available inputs. Click the result preview to enlarge it, and click outside the image to close it. The result also includes downloads, recalculation, rename and delete controls. Older reports without retained inputs cannot be recalculated. **Use as watershed boundary** combines all result polygons into one MultiPolygon and adds it to the existing selections; click **Analyze Polygon** to analyze their common overlap.
+
+Sign in to enable the right navigation tools. Select **Flood Extent** to open its separate analysis panel; closing and reopening preserves the current form and result.
+
+The flood panel opens on **Analysis**, which contains only the new-analysis form. **History** contains saved reports and pagination. Completing an analysis or opening a history record switches to **Results**, where previews, recalculation, downloads, rename and delete are available. Results navigation is available only while a report is open. Switching sections preserves form inputs and the open report. Use **Clear** to close the result and return to History without deleting the saved report.
+
 **Sign in** and **Create account** open a dark authentication modal. Login uses email/password and shows remaining account attempts and retry delays from the API. Registration sends an email verification link without signing in; an existing unverified account cannot be registered again. Choose **Verify account** in either form to open an email-only verification popup and request a new link. The response is generic, and verification emails are sent only to existing unverified accounts. Verification emails share a 60-second cooldown and rate limit. The `/verify-email` page requires an explicit **Confirm email** click, displays success or errors, and offers a new link when needed; users then sign in normally. **Forgot password?** requests a code, accepts six digits (including paste), verifies them, and submits the new password with the one-time reset token. Reset tokens stay only in component memory and are cleared on close, navigation or reset. OTP resend waits 150 seconds because an unexpired request is not replaced. Reset authorization lasts five minutes; failed reset submissions require a new code. Successful resets return to sign-in and do not automatically create a session.
 
 Auth responses identify users with their public UUID, not their internal database ID (`public_id` on login, `id` on `/api/auth/me`). Report history and details use the report UUID as `id`; analysis returns it as `report_public_id` for saved reports. Details also expose the owner's UUID as `user_public_id`. Report routes use UUIDs instead of numeric IDs.
 
 The client retains the signed-in user's username and email in page state. Login returns both, and `/api/auth/me` restores both after reload; signed-out or expired sessions return null identity fields without requiring a login.
+
+Click the account name in the right navigation to open account options. Select the name or **Account settings** to update your username or change your password, or select **Log out** to end the session. A successful password change signs you out on all devices and clears the current account and report state. Signed-out users can open **Sign In** from the same header.
 
 On the admin users page, filter by one role or verification status at a time. Searching by email resets the filter to all users. Superadmins can manually verify an unverified user after confirming; this invalidates outstanding verification links.
 

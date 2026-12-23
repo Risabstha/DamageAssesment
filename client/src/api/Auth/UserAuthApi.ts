@@ -35,6 +35,18 @@ export async function logout() {
   return (await api.post<{ success: boolean }>("/auth/logout")).data;
 }
 
+export async function updateProfile(username: string) {
+  return (await api.put<{ message: string }>("/user/update-profile", { username })).data;
+}
+
+export async function updatePassword(input: {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}) {
+  return (await api.put<{ success: boolean; message: string }>("/user/update-password", input)).data;
+}
+
 export async function requestPasswordReset(email: string) {
   return (await api.post<ResetMessage>("/auth/forgetPassword", { email })).data;
 }

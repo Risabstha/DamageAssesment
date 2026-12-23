@@ -6,6 +6,10 @@ interface ProtectedRouteProps {
   children: React.ReactNode;
 } 
 
+//-----------------------------------------------------
+//? Since Every feature for user is on same page so we don't need to protect individual routes 
+//* We use Conditional Rendering to protect the route based on token status
+//-----------------------------------------------------
 export const ProtectUserRoute = ({ children }: ProtectedRouteProps): React.ReactNode => {
   const tokenStatus = useUserTokenVerification();
 
