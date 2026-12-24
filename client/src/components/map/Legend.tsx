@@ -129,16 +129,16 @@ export default function Legend({
           aria-expanded={expanded}
           aria-controls={contentId}
           onClick={() => setExpanded((value) => !value)}
-          className={`
-            cursor-pointer
-      flex h-8 w-8 shrink-0 items-center justify-center
-      rounded-md text-gray-800
-      transition-colors hover:bg-[#103c47]/10
-      focus-visible:outline-2 focus-visible:outline-offset-2
-      focus-visible:outline-sky-600
-      motion-reduce:transition-none
-      ${expanded ? "bg-gray-100" : ""}
-    `}
+         className={`
+  cursor-pointer
+  flex h-8 w-8 shrink-0 items-center justify-center
+  justify-self-end
+  lg:justify-self-start
+  rounded-md text-gray-800
+  transition-colors hover:bg-[#103c47]/10
+  motion-reduce:transition-noneF
+  ${expanded ? "bg-gray-100" : ""}
+`}
         >
           <Layers size={17} aria-hidden="true" />
         </button>

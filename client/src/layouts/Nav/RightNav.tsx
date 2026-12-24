@@ -1,9 +1,4 @@
-import {
-  BigWave,
-  LogOut,
-  PanelRightClose,
-  Settings,
-} from "lucide-react";
+import { BigWave, LogOut, PanelRightClose, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useMenu } from "../../stores/menuContext";
 import { useAccount } from "../../stores/AccountContext";
@@ -85,17 +80,19 @@ export default function RightNav({
     <>
       {menuOpen && (
         <aside
-          className="absolute top-0 right-0 z-[9999] h-screen w-[300px]
-                   flex-[0_0_310px] overflow-y-auto
-                   compact:fixed
-                   compact:h-dvh
-                   compact:w-full
-                   compact:flex-auto
-                   compact:overflow-visible
-                   print:w-full print:overflow-visible"
+          //* flex: 0 0 330px; :-    flex-grow: 0 – Do not grow.   flex-shrink: 0 – Do not shrink.   flex-basis: 330px – Set the base width to 330px.
+          className="lg:absolute top-0 right-0 z-[9999] lg:h-screen 
+                   lg:w-[330px] lg:flex-[0_0_330px] lg:overflow-y-auto      
+                   backdrop-blur-[1.5px]
+                   fixed
+                   h-dvh
+                   w-full
+                   flex-auto
+                   overflow-visible
+                   print:w-full print:overflow-visible" //* print media variant. It applies the specified CSS only when the page is being printed or saved as a PDF.
         >
           {/* {children} */}
-          <div className="absolute top-0 right-0 z-50 h-full w-full overflow-y-auto bg-white">
+          <div className="absolute top-0  right-0 z-50 h-full w-[350px]  lg:w-full overflow-y-auto bg-white">
             <header className="border-b border-[#dce5e8] bg-[#103c47] px-6 py-[12px] flex justify-between items-center text-white">
               <div>
                 <Tooltip
@@ -153,7 +150,9 @@ export default function RightNav({
                       </div>
                     </Tooltip>
                   ) : (
-                    <span className="text-lg font-semibold px-2.5 py-1 rounded-md bg-[#107871] hover:bg-[#165666] cursor-pointer">Sign In</span>
+                    <span className="text-lg font-semibold px-2.5 py-1 rounded-md bg-[#107871] hover:bg-[#165666] cursor-pointer">
+                      Sign In
+                    </span>
                   )}
                 </button>
 
@@ -212,7 +211,10 @@ export default function RightNav({
             </header>
             <nav className="flex flex-col gap-2 border-none mt-2 bg-white  border-[#103c47]/10  p-3">
               {!account && (
-                <p id="navigation-sign-in-hint" className="px-4 text-xs text-[#60777b]">
+                <p
+                  id="navigation-sign-in-hint"
+                  className="px-4 text-xs text-[#60777b]"
+                >
                   Sign in to use these tools.
                 </p>
               )}
@@ -223,7 +225,9 @@ export default function RightNav({
                   key={item.id}
                   type="button"
                   disabled={!account || openItems === item.id}
-                  aria-describedby={!account ? "navigation-sign-in-hint" : undefined}
+                  aria-describedby={
+                    !account ? "navigation-sign-in-hint" : undefined
+                  }
                   onClick={() => {
                     setMenuItemOpen(item.id, true);
                     if (item.id === "flood") setMenuOpen(false);
@@ -262,7 +266,7 @@ export default function RightNav({
 
       {/* //? If account is signed in, and seetings is open, show account settings */}
       {account && settingsOpen && (
-        <AccountSettingsUsers 
+        <AccountSettingsUsers
           account={account}
           updateProfile={authApi.updateProfile}
           updatePassword={authApi.updatePassword}

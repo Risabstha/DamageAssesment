@@ -67,8 +67,8 @@ export default function RightFloodExtent({
   const [deleteError, setDeleteError] = useState("");
   const [recalculating, setRecalculating] = useState(false);
   const [recalculateError, setRecalculateError] = useState("");
-  const [message, setMessage] = useState("");
-  const [notice, setNotice] = useState("");
+  // const [message, setMessage] = useState("");
+  // const [notice, setNotice] = useState("");
   const [boundaryMessage, setBoundaryMessage] = useState("");
   const [boundaryError, setBoundaryError] = useState(false);
   const [history, setHistory] = useState<FloodHistory | null>(null);
@@ -129,8 +129,8 @@ export default function RightFloodExtent({
       return;
     }
     setBusy(true);
-    setMessage("");
-    setNotice("");
+    // setMessage("");
+    // setNotice("");
     try {
       const report = await floodApi.getReport(id);
       setSelected({
@@ -150,7 +150,7 @@ export default function RightFloodExtent({
       setRecalculateError("");
       setSection("results");
     } catch (error) {
-      setMessage(errorMessage(error, "Could not open flood report."));
+      // setMessage(errorMessage(error, "Could not open flood report."));
     } finally {
       setBusy(false);
     }
@@ -159,8 +159,8 @@ export default function RightFloodExtent({
   function clearResult() {
     setSelected(null);
     setResult(null);
-    setMessage("");
-    setNotice("");
+    // setMessage("");
+    // setNotice("");
     setBoundaryMessage("");
     setBoundaryError(false);
     setRecalculateError("");
@@ -185,7 +185,7 @@ export default function RightFloodExtent({
     for (const role of requiredFiles) {
       const file = data.get(role);
       if (!(file instanceof File) || !file.name) {
-        setMessage(`Choose a ${role.toUpperCase()} TIFF file.`);
+        // setMessage(`Choose a ${role.toUpperCase()} TIFF file.`);
         return;
       }
       files[role] = file;
@@ -199,19 +199,19 @@ export default function RightFloodExtent({
     }
 
     setBusy(true);
-    setMessage("");
-    setNotice("");
+    // setMessage("");
+    // setNotice("");
     try {
       const response = await floodApi.analyze(config, files);
       setResult(response);
       setSelected({ id: response.jobId, index: response.index });
       setBoundaryMessage("");
       setRecalculateError("");
-      setNotice("Analysis saved.");
+     // setNotice("Analysis saved.");
       setSection("results");
       void loadHistory(1);
     } catch (error) {
-      setMessage(errorMessage(error, "Could not analyze flood extent."));
+      // setMessage(errorMessage(error, "Could not analyze flood extent."));
     } finally {
       setBusy(false);
     }
@@ -224,8 +224,8 @@ export default function RightFloodExtent({
     setBusy(true);
     setRecalculating(true);
     setRecalculateError("");
-    setMessage("");
-    setNotice("");
+    // setMessage("");
+    // setNotice("");
     try {
       setResult(
         await floodApi.recalculate(
@@ -238,7 +238,7 @@ export default function RightFloodExtent({
         current ? { ...current, updated_at: undefined } : current,
       );
       setBoundaryMessage("");
-      setNotice("Flood extent recalculated.");
+      // setNotice("Flood extent recalculated.");
       void loadHistory(history?.page ?? 1);
     } catch (error) {
       setRecalculateError(
@@ -250,19 +250,24 @@ export default function RightFloodExtent({
     }
   }
 
-  async function renameReport(report: FloodHistoryItem, value: string): Promise<boolean> {
+  async function renameReport(
+    report: FloodHistoryItem,
+    value: string,
+  ): Promise<boolean> {
     const name = value.trim();
     if (name.length < 4 || name.length > 48 || name === report.name.trim()) {
-      setMessage("Enter a different report name between 4 and 48 characters.");
+      // setMessage("Enter a different report name between 4 and 48 characters.");
       return false;
     }
     setBusy(true);
-    setMessage("");
-    setNotice("");
+    // setMessage("");
+    // setNotice("");
     try {
       const response = await floodApi.rename(report.id, name);
       setSelected((current) =>
-        current?.id === report.id ? { ...current, updated_at: undefined } : current,
+        current?.id === report.id
+          ? { ...current, updated_at: undefined }
+          : current,
       );
       setHistory((current) =>
         current
@@ -274,11 +279,11 @@ export default function RightFloodExtent({
             }
           : current,
       );
-      setNotice("Report renamed.");
+      // setNotice("Report renamed.");
       void loadHistory(history?.page ?? 1);
       return true;
     } catch (error) {
-      setMessage(errorMessage(error, "Could not rename report."));
+      // setMessage(errorMessage(error, "Could not rename report."));
       return false;
     } finally {
       setBusy(false);
@@ -288,14 +293,21 @@ export default function RightFloodExtent({
   async function deleteReport() {
     if (!reportToDelete || busy || historyBusy) return;
     setBusy(true);
-    setMessage("");
-    setNotice("");
+    // setMessage("");
+    // setNotice("");
     setDeleteError("");
     try {
       await floodApi.deleteReport(reportToDelete);
-      setHistory((current) => current
-        ? { ...current, reports: current.reports.filter((report) => report.id !== reportToDelete) }
-        : current);
+      setHistory((current) =>
+        current
+          ? {
+              ...current,
+              reports: current.reports.filter(
+                (report) => report.id !== reportToDelete,
+              ),
+            }
+          : current,
+      );
       setReportToDelete(null);
       if (selected?.id === reportToDelete) {
         setResult(null);
@@ -305,7 +317,7 @@ export default function RightFloodExtent({
         setRecalculateError("");
         setSection("history");
       }
-      setNotice("Report deleted.");
+      //  setNotice("Report deleted.");
       void loadHistory(history?.page ?? 1);
     } catch (error) {
       setDeleteError(errorMessage(error, "Could not delete report."));
@@ -316,7 +328,7 @@ export default function RightFloodExtent({
 
   async function download(path: string, filename: string) {
     setBusy(true);
-    setMessage("");
+    // setMessage("");
     try {
       const blob = await floodApi.getResultFile(path);
       const url = URL.createObjectURL(blob);
@@ -328,7 +340,7 @@ export default function RightFloodExtent({
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (error) {
-      setMessage(errorMessage(error, "Could not download result."));
+      // setMessage(errorMessage(error, "Could not download result."));
     } finally {
       setBusy(false);
     }
@@ -345,7 +357,7 @@ export default function RightFloodExtent({
         `Flood extent (${result.index})`,
       );
       setBoundaryMessage(
-        "Flood extent added to watershed boundaries. Select Analyze Polygon to run the watershed analysis.",
+        "Flood extent added to Damage Assessment boundaries. You can now use it in your analysis.",
       );
     } catch (error) {
       setBoundaryError(true);
@@ -360,10 +372,12 @@ export default function RightFloodExtent({
   return (
     <aside
       hidden={!panelOpen}
-      aria-labelledby="flood-extent-panel-title"
-      className="absolute right-0 top-0 z-[9999] h-dvh w-[400px] max-w-full space-y-5 overflow-y-auto  bg-white px-4 pb-5 text-[#183c40] shadow-xl compact:fixed compact:w-full print:hidden"
+      aria-labelledby="flood-extent-panel-title" 
+      className="lg:absolute fixed right-0 top-0  z-[99999]   h-dvh w-full sm:w-[420px] lg:w-[400px]  
+          lg:max-w-full space-y-5 overflow-y-auto  bg-white px-4 pb-5 text-[#183c40] shadow-xl 
+          "
     >
-      <div className="sticky  top-0 z-10 -mx-4 -mt-5 mb-1 border-b border-[#dce5e8] bg-white/95 px-4 pt-5 pb-4 backdrop-blur-sm">
+      <div className="sticky  top-0 z-10 -mx-4 -mt-5 mb-1 border-b border-[#dce5e8] bg-white px-4 pt-5 pb-4 backdrop-blur-sm">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#edf3f3] text-[#12776f]">
@@ -426,10 +440,10 @@ export default function RightFloodExtent({
           </p>
         )}
       </div>
-      {message && (
+      {/* {message && (
         <p
           role="alert"
-          className="rounded-md border-l-4 border-[#a33432] bg-[#fff1ef] px-3 py-2.5 text-sm leading-5 text-[#a33432]"
+          className="rounded-md border-l-4 mt-10 border-[#a33432] bg-[#fff1ef] px-3 py-2.5 text-sm leading-5 text-[#a33432]"
         >
           {message}
         </p>
@@ -437,11 +451,11 @@ export default function RightFloodExtent({
       {notice && (
         <p
           role="status"
-          className="rounded-md border-l-4 border-[#12776f] bg-[#edf8f3] px-3 py-2.5 text-sm leading-5 text-[#185e5a]"
+          className="rounded-md border-l-4 mt-10 border-[#12776f] bg-[#edf8f3] px-3 py-2.5 text-sm leading-5 text-[#185e5a]"
         >
           {notice}
         </p>
-      )}
+      )} */}
       {signedIn && (
         <FloodExtentHistory
           visible={section === "history"}
@@ -503,8 +517,15 @@ export default function RightFloodExtent({
         }}
         onConfirm={() => void deleteReport()}
       >
-        <p>Delete this flood analysis and its files? This action cannot be undone.</p>
-        {deleteError && <p role="alert" className="mt-3 text-red-700">{deleteError}</p>}
+        <p>
+          Delete this flood analysis and its files? This action cannot be
+          undone.
+        </p>
+        {deleteError && (
+          <p role="alert" className="mt-3 text-red-700">
+            {deleteError}
+          </p>
+        )}
       </PopupModalUsers>
     </aside>
   );
