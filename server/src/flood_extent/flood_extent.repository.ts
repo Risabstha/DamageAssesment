@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { FloodExtentEntity } from '../database/entities/flood_extent.entity.js';
@@ -78,7 +78,12 @@ export class FloodExtentRepository {
     });
   }
 
-  renameByOwner(publicId: string, userId: number, name: string) {
+  async renameByOwner(publicId: string, userId: number, name: string) {
+     const same_name = await this.floodExtents.findOneBy({ public_id: publicId, name });
+        if (same_name)
+          throw new BadRequestException(
+            'Report name cannot be the same as the existing.',
+          );
     return this.floodExtents.update({ public_id: publicId, user_id: userId }, { name });
   }
 
@@ -125,7 +130,12 @@ export class FloodExtentRepository {
       .getRawOne<AdminFloodRow & { geometry: unknown; results: unknown }>();
   }
 
-  adminRename(id: string, name: string) {
+  async adminRename(id: string, name: string) {
+    const same_name = await this.floodExtents.findOneBy({ public_id: id, name });
+    if (same_name)
+      throw new BadRequestException(
+        'Report name cannot be the same as the existing.',
+      );
     return this.floodExtents.update({ public_id: id }, { name });
   }
 

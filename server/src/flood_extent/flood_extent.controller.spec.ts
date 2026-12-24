@@ -130,7 +130,7 @@ describe('FloodExtentController', () => {
       expect(file.destination).toBe(join(root, jobId, 'inputs'));
       expect(readFileSync(file.path, 'utf8')).toBe('tiff data');
       return {
-        jobId, index: 'NDWI', threshold: 0, appliedOtsu: false, minPixels: 1,
+        jobId, index: 'NDWI', threshold: 0, minPixels: 1,
         polygons: 0, areaHa: null, histogram: [],
         files: { geojson: '', maskTif: '', shapefile: '', preview: '' },
       };

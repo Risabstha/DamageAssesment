@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { ReportEntity } from '../database/entities/report.entity.js';
@@ -21,24 +25,47 @@ export interface AdminReportRow {
 @Injectable()
 export class WatershedRepository {
   constructor(
-    @InjectRepository(ReportEntity) private readonly reports: Repository<ReportEntity>,
+    @InjectRepository(ReportEntity)
+    private readonly reports: Repository<ReportEntity>,
   ) {}
 
-  save(userId: number | null, name: string, geometry: unknown, results: unknown, area: number) {
-    return this.reports.save({ user_id: userId, name, geometry, results, area_km2: area });
+  save(
+    userId: number | null,
+    name: string,
+    geometry: unknown,
+    results: unknown,
+    area: number,
+  ) {
+    return this.reports.save({
+      user_id: userId,
+      name,
+      geometry,
+      results,
+      area_km2: area,
+    });
   }
 
   history(userId: number, page: number, limit: number) {
     return this.reports.findAndCount({
       where: { user_id: userId },
-      select: { id: true, public_id: true, name: true, area_km2: true, created_at: true },
+      select: {
+        id: true,
+        public_id: true,
+        name: true,
+        area_km2: true,
+        created_at: true,
+      },
       order: { id: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
     });
   }
 
-  async adminList(role: RoleName, { page, limit }: PaginationInput, email?: string) {
+  async adminList(
+    role: RoleName,
+    { page, limit }: PaginationInput,
+    email?: string,
+  ) {
     const query = this.adminVisibleReports(role)
       .select('report.id', 'internal_id')
       .addSelect('report.public_id', 'id')
@@ -50,8 +77,11 @@ export class WatershedRepository {
       .addSelect('report.updated_at', 'updated_at');
     if (email !== undefined) query.andWhere('owner.email = :email', { email });
     const total = await query.getCount();
-    const rows = await query.orderBy('report.id', 'DESC')
-      .offset((page - 1) * limit).limit(limit).getRawMany<AdminReportRow>();
+    const rows = await query
+      .orderBy('report.id', 'DESC')
+      .offset((page - 1) * limit)
+      .limit(limit)
+      .getRawMany<AdminReportRow>();
     return { rows, total };
   }
 
@@ -72,20 +102,28 @@ export class WatershedRepository {
   }
 
   private adminVisibleReports(role: RoleName) {
-    const query = this.reports.createQueryBuilder('report')
+    const query = this.reports
+      .createQueryBuilder('report')
       .leftJoin(UserEntity, 'owner', 'owner.id = report.user_id')
       .leftJoin(RoleEntity, 'ownerRole', 'ownerRole.role_id = owner.role_id');
     if (role !== 'superadmin') {
-      query.andWhere('(owner.id IS NULL OR ownerRole.name != :excludedRole)', { excludedRole: 'superadmin' });
+      query.andWhere('(owner.id IS NULL OR ownerRole.name != :excludedRole)', {
+        excludedRole: 'superadmin',
+      });
     }
     return query;
   }
 
   adminDeleteMany(ids: string[]) {
-    return this.reports.manager.transaction(async manager => {
-      const result = await manager.createQueryBuilder().delete().from(ReportEntity)
-        .where('public_id = ANY(CAST(:ids AS uuid[]))', { ids }).execute();
-      if (result.affected !== ids.length) throw new NotFoundException('Report not found.');
+    return this.reports.manager.transaction(async (manager) => {
+      const result = await manager
+        .createQueryBuilder()
+        .delete()
+        .from(ReportEntity)
+        .where('public_id = ANY(CAST(:ids AS uuid[]))', { ids })
+        .execute();
+      if (result.affected !== ids.length)
+        throw new NotFoundException('Report not found.');
       return result.affected;
     });
   }
@@ -94,7 +132,12 @@ export class WatershedRepository {
     return this.reports.createQueryBuilder().delete().execute();
   }
 
-  adminRename(id: string, name: string) {
+  async adminRename(id: string, name: string) {
+    const same_name = await this.reports.findOneBy({ public_id: id, name });
+    if (same_name)
+      throw new BadRequestException(
+        'Report name cannot be the same as the existing.',
+      );
     return this.reports.update({ public_id: id }, { name });
   }
 
@@ -103,14 +146,22 @@ export class WatershedRepository {
   }
 
   findGeometryByOwner(userId: number, id: string) {
-    return this.reports.findOne({ where: { public_id: id, user_id: userId }, select: { id: true, geometry: true } });
+    return this.reports.findOne({
+      where: { public_id: id, user_id: userId },
+      select: { id: true, geometry: true },
+    });
   }
 
   deleteByOwner(userId: number, id: string) {
     return this.reports.delete({ public_id: id, user_id: userId });
   }
 
-  renameByOwner(userId: number, id: string, name: string) {
+  async renameByOwner(userId: number, id: string, name: string) {
+    const same_name = await this.reports.findOneBy({ public_id: id, name });
+    if (same_name)
+      throw new BadRequestException(
+        'Report name cannot be the same as the existing.',
+      );
     return this.reports.update({ public_id: id, user_id: userId }, { name });
   }
 }

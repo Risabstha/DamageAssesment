@@ -239,7 +239,6 @@ export class FloodExtentService {
         jobId,
         index: dto.index,
         threshold,
-        appliedOtsu: false,
         minPixels: dto.minPixels,
         polygons,
         areaHa:

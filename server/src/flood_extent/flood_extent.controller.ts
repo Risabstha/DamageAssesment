@@ -79,7 +79,8 @@ export class FloodExtentController {
     config: AnalyzeFloodDto,
     @Req() req: FloodUploadRequest,
   ) {
-    /* config
+    /* config   
+    ? mode : Stack - muli-band image,  band - seperate band image
       {
         "index": "NDWI",                    //* spectral index to compute, e.g., NDWI, NDVI, MNDWI, NDWI_GAO
         "mode": "stack",                    //* either "stack" or "bands" - stack means using a single multi-band file with bandMap specifying the bands, bands means providing separate files for each band
