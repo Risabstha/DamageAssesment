@@ -30,6 +30,15 @@ const STATION_IDS = [5047, 5080, 260, 262, 85] as const;
 
 const REFRESH_INTERVAL = 11 * 60 * 1000;
 
+/**
+ * 
+ * Modify the existing NestJS service so that:
+- Station metadata are taken only once while server starts and updates depth or elevation only
+- The service does not fetch station metadata from DHM every 11 minutes.
+- Only live hydrological observations are retrieved from DHM.
+- The CSV retains all existing metadata columns.
+- Only dynamic observation fields are updated.
+ */
 const CSV_COLUMNS = [
   'id',
   'station_name',
