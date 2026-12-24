@@ -4,7 +4,9 @@ import {
   ServiceUnavailableException,
   type OnModuleDestroy,
   type OnModuleInit,
+  type MessageEvent,
 } from '@nestjs/common';
+import { Observable, Subject } from 'rxjs';
 
 import { parseExpressionAt } from 'acorn';
 import { load } from 'cheerio';
@@ -348,6 +350,29 @@ export class StationService
 
   private running = false;
 
+
+  /*
+   ? SSE - Server-Sent Events for streaming station updates to clients in real-time
+      *  This method creates a separate SSE stream for each connected client. 
+      *  When a client connects, it immediately receives the current station data, then receives updates whenever this.updates emits. 
+      *  A heartbeat is sent every 25 seconds to help keep the connection active.
+   */
+  private readonly updates = new Subject<MessageEvent>();             //* Emits station updates to all connected SSE clients
+
+  streamStations(): Observable<MessageEvent> {                        //* Returns an observable that clients can subscribe to for receiving SSE updates
+    return new Observable(subscriber => {
+      const subscription = this.updates.subscribe(subscriber);        //* Subscribe the client to station updates
+      subscriber.next({ type: 'stations', data: this.snapshot() });   //* Send the current station snapshot to the client immediately
+      const heartbeat = setInterval(() => {
+        subscriber.next({ type: 'heartbeat', data: '' });             //* Send a heartbeat event every 25 seconds to keep the connection alive
+      }, 25_000);
+      return () => {                                                  //* cleans up the timer and subscription when the client disconnects.
+        clearInterval(heartbeat);                                     //* Clear the heartbeat interval when the client unsubscribes 
+        subscription.unsubscribe();                                   //* Unsubscribe the client from station updates when they disconnect
+      };
+    });
+  }
+
   // ------------------------------------------------
   // INITIALIZATION
   // ------------------------------------------------
@@ -430,6 +455,7 @@ export class StationService
   onModuleDestroy() {
 
     this.shutdown.abort();
+    this.updates.complete();                                         //* Complete the updates subject to notify all subscribers that no more events will be emitted   
 
     if (this.interval) {
       clearInterval(this.interval);
@@ -448,6 +474,10 @@ export class StationService
       );
     }
 
+    return this.snapshot();                                                     //* Return a snapshot of the current station data
+  }
+
+  private snapshot() {                                                         //* Create a snapshot of the current station data including stations, failed IDs, and expected count
     return {
       stations: STATION_IDS.flatMap(id => {
         const station = this.stations.get(id);
@@ -621,6 +651,7 @@ export class StationService
           await this.writeCsv(next);
 
           this.stations = next;
+          this.updates.next({ type: 'stations', data: this.snapshot() });                                               //! Notify subscribers with the updated station snapshot
 
           this.logger.log(
             `Hydrology CSV updated. ${next.size}/${STATION_IDS.length} stations available.`,
@@ -634,7 +665,13 @@ export class StationService
               ? error.stack
               : String(error),
           );
+          this.updates.next({
+            type: 'station-error',                                                                 //! Notify subscribers about the station error 
+            data: { message: 'Could not save hydrology station data.' },
+          });
         }
+      } else {
+        this.updates.next({ type: 'stations', data: this.snapshot() });                           //! Notify subscribers with the current station snapshot even if no stations were updated     
       }
 
     } finally {

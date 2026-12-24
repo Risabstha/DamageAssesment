@@ -41,6 +41,7 @@ export class AuthController {
     private readonly emailVerification: EmailVerificationService,
   ) {}
 
+  //! Use redis to store the user session and authentication token for efficient session management(which user frequently accesses)
   @Get('me')                      //* It checks if the user has valid session if not sends "null" instead of 403
   async me(@Req() req: Request) {
     const user = await this.auth.current(req); //* req contains the HTTPonly cookie with the authentication token

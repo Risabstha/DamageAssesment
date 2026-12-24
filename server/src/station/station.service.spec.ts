@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException, type MessageEvent } from '@nestjs/common';
 import {
   StationService,
   parsePointTable,
@@ -255,6 +255,88 @@ describe('hydrology stations', () => {
     expect(result.stations.map(station => station.id)).toEqual(ids.filter(id => id !== 85));
     expect(result.expected_station_count).toBe(5);
     expect(result.failed_station_ids).toEqual([85]);
+    service.onModuleDestroy();
+  });
+
+  it('sends snapshots to new clients and broadcasts refreshes without extra DHM requests', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return Response.json({ status: 'success', data: { table: pointTable('2.5') } });
+      }
+      return new Response(stationPage(Number(String(url).split('/').pop())), {
+        headers: { 'Set-Cookie': 'csrf_cookie_name=test; Path=/' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const service = new StationService();
+    const first: MessageEvent[] = [];
+    const second: MessageEvent[] = [];
+    const subscription = service.streamStations().subscribe(event => first.push(event));
+    expect(first[0]).toMatchObject({ type: 'stations', data: { stations: [] } });
+    await service.refresh();
+    expect(first.at(-1)).toEqual({ type: 'stations', data: service.getStations() });
+    const other = service.streamStations().subscribe(event => second.push(event));
+    expect(second[0]).toEqual(first.at(-1));
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+    subscription.unsubscribe();
+    await service.refresh();
+    expect(first).toHaveLength(2);
+    expect(second).toHaveLength(2);
+    other.unsubscribe();
+    service.onModuleDestroy();
+  });
+
+  it('broadcasts failures and cleans up heartbeat timers on disconnect and shutdown', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })));
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const service = new StationService();
+    const events: MessageEvent[] = [];
+    const subscription = service.streamStations().subscribe(event => events.push(event));
+    await service.refresh();
+    expect(events.at(-1)).toMatchObject({
+      type: 'stations',
+      data: { stations: [], failed_station_ids: ids },
+    });
+
+    subscription.unsubscribe();
+    vi.useFakeTimers();
+    try {
+      const next = service.streamStations().subscribe(event => events.push(event));
+      vi.advanceTimersByTime(25_000);
+      expect(events.at(-1)?.type).toBe('heartbeat');
+      next.unsubscribe();
+      expect(vi.getTimerCount()).toBe(0);
+      const active = service.streamStations().subscribe();
+      service.onModuleDestroy();
+      expect(active.closed).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      service.onModuleDestroy();
+    }
+  });
+
+  it('reports persistence failures without broadcasting unsaved station values', async () => {
+    process.env.HYDROLOGY_STATIONS_CSV = directory;
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return Response.json({ status: 'success', data: { table: pointTable('2.5') } });
+      }
+      return new Response(stationPage(Number(String(url).split('/').pop())), {
+        headers: { 'Set-Cookie': 'csrf_cookie_name=test; Path=/' },
+      });
+    }));
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const service = new StationService();
+    const events: MessageEvent[] = [];
+    const subscription = service.streamStations().subscribe(event => events.push(event));
+    await service.refresh();
+    expect(events).toEqual([
+      { type: 'stations', data: { stations: [], failed_station_ids: [], expected_station_count: 5 } },
+      { type: 'station-error', data: { message: 'Could not save hydrology station data.' } },
+    ]);
+    expect(() => service.getStations()).toThrow(ServiceUnavailableException);
+    subscription.unsubscribe();
     service.onModuleDestroy();
   });
 });
