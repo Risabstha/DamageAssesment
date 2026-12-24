@@ -485,7 +485,7 @@ const Map = forwardRef<MapHandle, Props>(function Map(
   }
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1 [@media_screen_and_(max-width:700px)]:h-[45vh] [@media_screen_and_(max-width:700px)]:flex-none print:h-auto print:w-full print:break-inside-avoid print:[&_.leaflet-control-container]:hidden print:[&_.leaflet-river-streams-pane]:hidden print:[&_.leaflet-river-buffer-pane]:hidden print:[&_.leaflet-hydrology-stations-pane]:hidden print:[&_.hydrology-station-tooltip]:hidden print:[&_.hydrology-station-popup]:hidden print:[&_.ward-popup]:hidden">
+    <div className={`relative min-h-0 min-w-0 flex-1 compact:flex-none ${dmgAssessmentOpen ? "compact:h-[45vh] compact:min-h-[240px]" : "compact:h-[100dvh]"} print:h-auto print:w-full print:break-inside-avoid print:[&_.leaflet-control-container]:hidden print:[&_.leaflet-river-streams-pane]:hidden print:[&_.leaflet-river-buffer-pane]:hidden print:[&_.leaflet-hydrology-stations-pane]:hidden print:[&_.hydrology-station-tooltip]:hidden print:[&_.hydrology-station-popup]:hidden print:[&_.ward-popup]:hidden`}>
       {/* <h2 className="mb-3 hidden text-[.85rem] font-bold tracking-[.07em] uppercase print:block">
           Land-cover detail
         </h2> */}

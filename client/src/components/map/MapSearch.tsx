@@ -114,7 +114,7 @@ export default function MapSearch({
   return (
     <>
       {!menuOpen && (
-        <div className="absolute right-3 top-3 z-[1000] max-w-[400px] md:w-[350px] print:hidden ">
+        <div className="absolute right-3 top-3 z-[1000] max-w-[400px] md:w-[350px] compact:w-[calc(100%-5rem)] print:hidden ">
           <form
             onSubmit={search}
             role="search"

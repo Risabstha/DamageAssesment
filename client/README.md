@@ -64,6 +64,8 @@ The **Flood Extent** tool requires signing in. Upload a multiband TIFF with 1-ba
 
 Sign in to enable the right navigation tools. Select **Flood Extent** to open its separate analysis panel; closing and reopening preserves the current form and result.
 
+On screens up to 700px wide, and on short landscape screens up to 950px wide, the map and assessment panel stack vertically. Use the floating panel button to expand the map or reopen the assessment panel; the navigation and flood tools open as screen-sized panels. Admin tables scroll horizontally on narrow screens.
+
 The flood panel opens on **Analysis**, which contains only the new-analysis form. **History** contains saved reports and pagination. Completing an analysis or opening a history record switches to **Results**, where previews, recalculation and downloads are available. Results navigation is available only while a report is open. Switching sections preserves form inputs and the open report. Use **Clear** to close the result and return to History without deleting the saved report.
 
 Flood history entries have rename and delete icons. Rename edits the name inline; names must differ from the current name and contain 4–48 characters after trimming. Save with Enter or the checkmark, or cancel with Escape or the cancel button. Deleting a report requires confirmation.

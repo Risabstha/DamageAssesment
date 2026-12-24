@@ -152,7 +152,7 @@ const Dashboard: React.FC = () => {
       className={` min-h-screen bg-black p-4 md:p-6 lg:p-8 ${isCollapsed ? "lg:ml-20 " : "lg:ml-64"} transiction-all duration-300`}
     >
       {/* Header */}
-      <div className="mb-8">
+      <div className="mb-8 compact:pr-12">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             {/* <h1 className="lg:text-4xl text-2xl font-bold text-white lg:mb-8 mb-6">
@@ -167,7 +167,7 @@ const Dashboard: React.FC = () => {
 
       {/* Filters and Search */}
       <div className="mb-6 flex justify-center md:justify-end ">
-        <div className="flex flex-col md:flex-row gap-4 ">
+        <div className="flex flex-col md:flex-row gap-4 compact:w-full">
           <div className="flex-1 ">
             <div className="relative ">
               <Search
@@ -179,7 +179,7 @@ const Dashboard: React.FC = () => {
                 placeholder="Search sections..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="xl:w-[30rem] lg:w-[27rem] md:w-[24rem] bg-gray-700 placeholder:text-gray-200 w-[20rem] pl-10 pr-4 py-2 rounded-lg focus:ring-2 focus:ring-gray-400 focus:border-transparent focus:outline-none"
+                className="xl:w-[30rem] lg:w-[27rem] md:w-[24rem] bg-gray-700 placeholder:text-gray-200 w-[20rem] pl-10 pr-4 py-2 rounded-lg focus:ring-2 focus:ring-gray-400 focus:border-transparent focus:outline-none compact:w-full"
               />
             </div>
           </div>

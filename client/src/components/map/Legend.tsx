@@ -99,6 +99,10 @@ export default function Legend({
     ${expanded ? "w-[200px] p-2" : "w-[35px]"}
 
     max-h-[55vh] sm:max-h-[50vh] lg:max-h-[75vh]
+    compact:left-auto
+    compact:right-3
+    compact:top-16
+    compact:max-h-[calc(max(45vh,240px)-5rem)]
     overflow-hidden
 
     rounded-sm border-2 border-black/30
@@ -161,6 +165,7 @@ export default function Legend({
         pr-0.5
         sm:max-h-[calc(65vh-48px)]
         lg:max-h-[calc(75vh-48px)]
+        compact:max-h-[calc(max(45vh,240px)-8rem)]
       "
           >
             {/* Base map */}

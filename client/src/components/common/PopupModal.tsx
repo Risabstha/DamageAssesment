@@ -72,7 +72,7 @@ const PopupModal: React.FC<PopupModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-modal-title"
-          className={`w-full ${width} rounded-2xl bg-gray-900  shadow-[0_0_6px_1px_rgba(255,255,255,0.35)] ring-1 ring-[#0F1117] transform-gpu transition-all duration-200 animate-in fade-in slide-in-from-top-2`}
+          className={`w-full ${width} rounded-2xl bg-gray-900  shadow-[0_0_6px_1px_rgba(255,255,255,0.35)] ring-1 ring-[#0F1117] transform-gpu transition-all duration-200 animate-in fade-in slide-in-from-top-2 compact:max-h-[calc(100dvh-2rem)] compact:overflow-y-auto`}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-5 py-2 ">

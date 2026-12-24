@@ -329,7 +329,7 @@ export default function User() {
     <div
       className={`p-4 md:p-6 m lg:p-8 transition-all duration-300 ${isCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
     >
-      <header className="mb-8">
+      <header className="mb-8 compact:pr-12">
         {/* <h1 className="text-2xl lg:text-4xl font-bold text-[#D3C5F6] mb-6">
           Damage Assesment
         </h1> */}

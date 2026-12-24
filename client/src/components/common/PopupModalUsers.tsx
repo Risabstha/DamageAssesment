@@ -77,7 +77,7 @@ export default function PopupModalUsers({
         event.preventDefault();
         if (!isLoading) onClose();
       }}
-      className={`m-auto ${width} rounded-xl border border-[#dce5e8] bg-white p-0 text-[#172e3b] shadow-2xl backdrop:bg-[#172e3b]/60`}
+      className={`m-auto ${width} rounded-xl border border-[#dce5e8] bg-white p-0 text-[#172e3b] shadow-2xl backdrop:bg-[#172e3b]/60 compact:max-h-[calc(100dvh-2rem)] compact:w-[calc(100%-2rem)] compact:overflow-y-auto`}
     >
       <div className="flex items-center justify-between gap-4  px-5 py-4">
         <h2 id={titleId} className="text-lg font-semibold">

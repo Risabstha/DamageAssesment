@@ -87,9 +87,11 @@ export default function RightNav({
         <aside
           className="absolute top-0 right-0 z-[9999] h-screen w-[300px]
                    flex-[0_0_310px] overflow-y-auto
-                   [@media_screen_and_(max-width:700px)]:w-full
-                   [@media_screen_and_(max-width:700px)]:flex-auto
-                   [@media_screen_and_(max-width:700px)]:overflow-visible
+                   compact:fixed
+                   compact:h-dvh
+                   compact:w-full
+                   compact:flex-auto
+                   compact:overflow-visible
                    print:w-full print:overflow-visible"
         >
           {/* {children} */}

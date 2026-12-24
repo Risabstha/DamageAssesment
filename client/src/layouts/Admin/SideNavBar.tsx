@@ -224,8 +224,8 @@ const SideNavBar: React.FC = () => {
                   <span
                     className="font-medium whitespace-nowrap"
                     style={{
-                      opacity: isCollapsed ? 0 : 1,
-                      transition: isCollapsed
+                      opacity: collapsed ? 0 : 1,
+                      transition: collapsed
                         ? "opacity 0ms"
                         : "opacity 150ms 150ms", //* opacity - css property  |||  120ms - animation duration  |||  200ms - delay before animation starts
                     }}
@@ -276,8 +276,8 @@ const SideNavBar: React.FC = () => {
                   <div
                     className="min-w-0 flex-1 font-medium whitespace-nowrap"
                     style={{
-                      opacity: isCollapsed ? 0 : 1,
-                      transition: isCollapsed
+                      opacity: collapsed ? 0 : 1,
+                      transition: collapsed
                         ? "opacity 0ms"
                         : "opacity 150ms 150ms", //* opacity - css property  |||  120ms - animation duration  |||  200ms - delay before animation starts
                     }}
@@ -329,8 +329,8 @@ const SideNavBar: React.FC = () => {
                 <span
                   className="font-medium whitespace-nowrap"
                   style={{
-                    opacity: isCollapsed ? 0 : 1,
-                    transition: isCollapsed
+                    opacity: collapsed ? 0 : 1,
+                    transition: collapsed
                       ? "opacity 0ms"
                       : "opacity 150ms 150ms", //* opacity - css property  |||  120ms - animation duration  |||  200ms - delay before animation starts
                   }}
@@ -363,6 +363,9 @@ const SideNavBar: React.FC = () => {
       <div className="lg:hidden fixed top-3 right-3 z-50">
         <button
           type="button"
+          aria-label={isMobileOpen ? "Close admin navigation" : "Open admin navigation"}
+          aria-expanded={isMobileOpen}
+          aria-controls="admin-mobile-navigation"
           onClick={() => setIsMobileOpen(!isMobileOpen)}
           className="p-2 bg-gray-700 rounded-lg hover:bg-gray-600 transition-colors"
         >
@@ -380,7 +383,9 @@ const SideNavBar: React.FC = () => {
 
       {/* Drawer */}
       <aside
-        className={`lg:hidden fixed top-0 left-0 h-screen w-64 bg-gray-900 transition-transform duration-300 ease-in-out z-40 ${
+        id="admin-mobile-navigation"
+        inert={!isMobileOpen}
+        className={`lg:hidden fixed top-0 left-0 h-screen w-64 bg-gray-900 transition-transform duration-300 ease-in-out z-40 compact:h-dvh compact:max-w-[calc(100vw-3rem)] ${
           isMobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >

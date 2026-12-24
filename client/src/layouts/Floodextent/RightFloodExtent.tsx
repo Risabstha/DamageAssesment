@@ -361,7 +361,7 @@ export default function RightFloodExtent({
     <aside
       hidden={!panelOpen}
       aria-labelledby="flood-extent-panel-title"
-      className="absolute right-0 top-0 z-[9999] h-dvh w-[400px] max-w-full space-y-5 overflow-y-auto  bg-white px-4 pb-5 text-[#183c40] shadow-xl print:hidden"
+      className="absolute right-0 top-0 z-[9999] h-dvh w-[400px] max-w-full space-y-5 overflow-y-auto  bg-white px-4 pb-5 text-[#183c40] shadow-xl compact:fixed compact:w-full print:hidden"
     >
       <div className="sticky  top-0 z-10 -mx-4 -mt-5 mb-1 border-b border-[#dce5e8] bg-white/95 px-4 pt-5 pb-4 backdrop-blur-sm">
         <div className="flex items-center justify-between gap-3">

@@ -16,6 +16,7 @@ import WatershedPage from "../pages/User/WatershedPage";
 import VerifyEmailPage from "../pages/User/VerifyEmailPage";
 import { ProtectAdminRoute } from "../protectRoutes/ProtectAdminRoute";
 import AdminLayout from "../layouts/Admin/AdminLayout";
+import BackToTop from "../utils/BackToTop";
 
 const MainDashboard = React.lazy(() => import("../pages/Admin/Main/MainDashboard"));
 const MainUser = React.lazy(() => import("../pages/Admin/Main/MainUser"));
@@ -27,6 +28,7 @@ const RootLayout = () => (
   <>
     <ScrollToTop />
     <Outlet />
+    <BackToTop />
   </>
 );
 

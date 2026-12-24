@@ -237,7 +237,7 @@ export default function AnalysisResult() {
     <div
       className={`p-4 md:p-6 lg:p-8 transition-all duration-300 ${isCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
     >
-      <header className="mb-8">
+      <header className="mb-8 compact:pr-12">
         {/* <h1 className="mb-6 text-2xl font-bold text-[#D3C5F6] lg:text-4xl">
           Damage Assesment
         </h1> */}

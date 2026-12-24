@@ -86,7 +86,7 @@ export default function SideNav({
   return (
     <>
       {dmgAssessmentOpen && (
-        <aside className="w-[410px] flex-[0_0_410px] overflow-y-auto [@media_screen_and_(max-width:700px)]:w-full [@media_screen_and_(max-width:700px)]:flex-auto [@media_screen_and_(max-width:700px)]:overflow-visible print:w-full print:overflow-visible">
+        <aside className="w-[410px] flex-[0_0_410px] overflow-y-auto compact:w-full compact:flex-auto compact:overflow-visible compact:pb-16 print:w-full print:overflow-visible">
           <header className="border-b border-[#dce5e8] bg-[#103c47] px-6 py-[22px] text-white ">
             {/* <div className="flex justify-between items-center"> */}
             <span className="text-[.7rem] font-semibold tracking-[.16em] text-[#83d2cb] ">
@@ -240,10 +240,13 @@ export default function SideNav({
         placement="right"
         slotProps={{ popper: { sx: { zIndex: 10000 } } }}
       >
-        <p
+        <button
+          type="button"
+          aria-label={dmgAssessmentOpen ? "Minimize damage assessment panel" : "Open damage assessment panel"}
+          aria-expanded={dmgAssessmentOpen}
           className={`absolute rounded-sm  bg-white hover:bg-slate-100 hover:text-[#183c40] ${
             dmgAssessmentOpen ? "left-105.5 top-3" : "left-3 top-3"
-          } p-1.5 z-999 cursor-pointer`}
+          } p-1.5 z-999 cursor-pointer compact:fixed compact:left-4 compact:top-auto compact:bottom-4 compact:rounded-lg compact:p-3 compact:shadow-lg`}
           onClick={() => toggleDmgAssessment()}
         >
           {dmgAssessmentOpen ? (
@@ -251,7 +254,7 @@ export default function SideNav({
           ) : (
             <PanelLeftOpen size={18} />
           )}
-        </p>
+        </button>
       </Tooltip>
     </>
   );
