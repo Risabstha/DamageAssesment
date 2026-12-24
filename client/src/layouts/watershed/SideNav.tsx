@@ -1,16 +1,16 @@
 import { useEffect, useRef } from "react";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChartNoAxesCombined, History, Map, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import BoundaryControls from "../../components/watershed/BoundaryControls";
 import ResultSummary from "../../components/watershed/ResultSummary";
 import SavedReports from "../../components/watershed/SavedReports";
-import Button from "../../components/common/Button";
 import { useMenu } from "../../stores/menuContext";
 import Tooltip from "@mui/material/Tooltip";
+import type { Report } from "../../types/watershed";
 
 const SECTIONS = [
-  { value: "analysis", label: "Analysis" },
-  { value: "history", label: "History" },
-  { value: "result", label: "Result" },
+  { value: "analysis", label: "Analysis", icon: Map },
+  { value: "history", label: "History", icon: History },
+  { value: "result", label: "Result", icon: ChartNoAxesCombined },
 ] as const;
 export type WatershedSection = (typeof SECTIONS)[number]["value"];
 
@@ -21,14 +21,14 @@ export default function SideNav({
   busy,
   name,
   setName,
-  setMessage,
+  // setMessage,
   selectFile,
   clearBoundary,
   clearResult,
   updateSelections,
   selectionsRef,
   analyze,
-  message,
+  // message,
   results,
   account,
   reportId,
@@ -50,14 +50,14 @@ export default function SideNav({
   busy: boolean;
   name: string;
   setName: (name: string) => void;
-  setMessage: (message: string) => void;
+  // setMessage: (message: string) => void;
   selectFile: (file: File | undefined) => void;
   clearBoundary: () => void;
   clearResult: () => void;
   updateSelections: (selections: any[], flag: boolean) => void;
   selectionsRef: React.RefObject<any[]>;
   analyze: () => Promise<void>;
-  message: string;
+  // message: string;
   results: any;
   account: { username: string; email: string } | null;
   reportId: string | null;
@@ -70,8 +70,8 @@ export default function SideNav({
   authenticated: (user: any) => void;
   logout: () => Promise<void>;
   getSavedReport: (id: string) => Promise<void>;
-  renameReport: (report: any) => Promise<void>;
-  deleteReport: (id: string) => Promise<void>;
+  renameReport: (report: Report, name: string) => Promise<string | null>;
+  deleteReport: (id: string) => void;
 }) {
   const { dmgAssessmentOpen, toggleDmgAssessment } = useMenu();
   const resultSection = useRef<HTMLDivElement>(null);
@@ -126,12 +126,13 @@ export default function SideNav({
                       busy || historyBusy || sessionLoading || previewChecking
                     }
                     onClick={() => onSectionChange(item.value)}
-                    className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                       section === item.value
                         ? "bg-white text-[#12776f] shadow-sm"
                         : "text-[#60777b] enabled:hover:text-[#183c40]"
                     }`}
                   >
+                    <item.icon size={14} aria-hidden="true" />
                     {item.label}
                   </button>
                 ),
@@ -142,7 +143,7 @@ export default function SideNav({
           <>
             <div
               id="watershed-analysis-section"
-              hidden={section !== "analysis"}
+              hidden={section !== "analysis"}               //* Hide this section if it's not the analysis section clicked on DamageAssesment SideNav 
               className="print:hidden"
             >
               <BoundaryControls
@@ -153,7 +154,7 @@ export default function SideNav({
                 onFile={(selected) => void selectFile(selected)} //* called when a polygon file is selected and sends to server for file to geometry
                 onClear={clearBoundary} //* called to clear the polygon from the map
                 onRemove={(index) => {
-                  setMessage("");
+                  // setMessage("");
                   updateSelections(
                     selectionsRef.current.filter((_, i) => i !== index),
                     false,
@@ -162,14 +163,15 @@ export default function SideNav({
                 onAnalyze={() => void analyze()} //* called to analyze the polygon
               />
             </div>
-            {message && (
+            {/* {message && (
               <p
                 role="alert"
                 className="mt-2 mb-3 border-b mx-2 rounded-md bg-[#fff1ef] p-2.5 text-[.87rem] leading-[1.5] text-[#a33432] [overflow-wrap:anywhere]"
               >
                 {message}
               </p>
-            )}
+            )} */}
+            {/* //? Display the watershed result section if results are available (for both analysis result and history result) */}
             {results && (
               <div
                 ref={resultSection}
@@ -181,7 +183,7 @@ export default function SideNav({
                   section === "result" ? "print:block" : "hidden print:block"
                 }
               >
-                <div className="flex justify-end px-6 pt-4 print:hidden">
+                {/* <div className="flex justify-end px-5 pt-4 print:hidden ">
                   <Button
                     variant="secondary"
                     size="small"
@@ -196,12 +198,13 @@ export default function SideNav({
                   >
                     Clear
                   </Button>
-                </div>
+                </div> */}
                 <ResultSummary
                   results={results}
                   user={account?.username ?? null}
                   reportId={reportId}
-                  busy={busy || sessionLoading || previewChecking}
+                  busy={busy || historyBusy || sessionLoading || previewChecking}
+                  onClick={() => void clearResult()}
                   onSave={() => void analyze()}
                   onPreview={openPreview}
                 />
@@ -210,10 +213,11 @@ export default function SideNav({
 
             <div
               id="watershed-history-section"
-              hidden={section !== "history"}
+              hidden={section !== "history"}            //* Hide this section if it's not the history section clicked on DamageAssesment SideNav 
               className="print:hidden"
             >
               <SavedReports
+                key={account?.email ?? "signed-out"}
                 user={account?.username ?? null}
                 reports={history.reports}
                 page={history.page}
@@ -223,7 +227,7 @@ export default function SideNav({
                 onAuthenticated={authenticated}
                 onLogout={() => void logout()}
                 onOpen={(id) => void getSavedReport(id)}
-                onRename={(report) => void renameReport(report)}
+                onRename={renameReport}
                 onDelete={(id) => void deleteReport(id)}
               />
             </div>

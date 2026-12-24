@@ -126,6 +126,7 @@ export default function Legend({
           aria-controls={contentId}
           onClick={() => setExpanded((value) => !value)}
           className={`
+            cursor-pointer
       flex h-8 w-8 shrink-0 items-center justify-center
       rounded-md text-gray-800
       transition-colors hover:bg-[#103c47]/10

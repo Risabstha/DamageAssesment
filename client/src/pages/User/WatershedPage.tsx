@@ -6,8 +6,8 @@ import * as floodApi from "../../api/FloodExtent/FloodExtent";
 import { combineFloodExtent } from "../../utils/geometry";
 import ReportPreview from "../../components/watershed/ReportPreview";
 import AuthModal from "../../Auth/AuthModal";
-import Map from "../../components/watershed/Map";
-import type { MapHandle } from "../../components/watershed/Map";
+import Map from "../../components/map/Map";
+import type { MapHandle } from "../../components/map/Map";
 import WatershedLayout from "../../layouts/watershed/WatershedLayout";
 import type {
   Geometry,
@@ -23,6 +23,7 @@ import RightFloodExtent from "../../layouts/Floodextent/RightFloodExtent";
 import SideNav from "../../layouts/watershed/SideNav";
 import type { WatershedSection } from "../../layouts/watershed/SideNav";
 import { useAccount } from "../../stores/AccountContext";
+import PopupModalUsers from "../../components/common/PopupModalUsers";
 
 const REPORTS_PER_PAGE = 10;
 const MAX_BOUNDARIES = 3;
@@ -51,6 +52,7 @@ export default function WatershedPage() {
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [selections, setSelections] = useState<Selection[]>([]);
   const selectionsRef = useRef<Selection[]>([]);
+  const historyResult = useRef(false);
   const busyRef = useRef(false);
   const [name, setName] = useState("");
   const [results, setResults] = useState<Results | null>(null);
@@ -58,6 +60,8 @@ export default function WatershedPage() {
   const [reportId, setReportId] = useState<string | null>(null);
   const [history, setHistory] = useState<ReportHistory>(EMPTY_HISTORY);
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [reportToDelete, setReportToDelete] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [sessionLoading, setSessionLoading] = useState(true);
   const [busy, setBusy] = useState(false);        //* indicates whether the application is currently busy with an operation (analysis, file conversion to geoJSON, add flood polygons), used to disable interactions accordingly
   const [message, setMessage] = useState("");
@@ -87,6 +91,7 @@ export default function WatershedPage() {
 
   const updateSelections = useCallback(
     (next: Selection[], fit: boolean) => {
+      historyResult.current = false;
       selectionsRef.current = next;
       setSelections(next);
       setGeometry(null);
@@ -212,6 +217,9 @@ export default function WatershedPage() {
   }
 
   function clearResult() {
+    if (historyResult.current) {
+      updateSelections([], false);
+    }
     setResults(null);
     setReportId(null);
     setGeometry(null);
@@ -337,6 +345,7 @@ export default function WatershedPage() {
           ? { geometry: geometries[0], name }
           : { geometries, name }; //* name is empty if user doesn't provide one before analysis, but the backend will still save the report with a default name if the user is logged in
       const data = await watershedApi.analyzeWatershed(boundary); //* sends GeoJson with geometry and name
+      historyResult.current = false;
       showGeometry(data.geometry);
       setResults(data.results);
       setSection("result");
@@ -371,6 +380,7 @@ export default function WatershedPage() {
     setPreviewOpen(false);
     setAccount(null);
     setHistory(EMPTY_HISTORY);
+    setReportToDelete(null);
     clearBoundary();
     setName("");
   }
@@ -387,6 +397,7 @@ export default function WatershedPage() {
   async function getSavedReport(id: string) {
     try {
       const report = await watershedApi.getReport(id);
+      historyResult.current = true;
       setName(report.name);
       selectionsRef.current = [
         { geometry: report.geometry, label: "Saved report boundary" },
@@ -427,31 +438,59 @@ export default function WatershedPage() {
     }
   }
 
-  async function deleteReport(id: string) {
-    if (!window.confirm("Delete this report?")) return;
+  async function deleteReport() {
+    if (!reportToDelete || historyBusy) return;
     setHistoryBusy(true);
+    setMessage("");
+    setDeleteError("");
     try {
-      await watershedApi.deleteReport(id);
-      if (id === reportId) setReportId(null);
-      await refresh(history.page);
+      await watershedApi.deleteReport(reportToDelete);
+      if (reportToDelete === reportId) setReportId(null);
+      setHistory((current) => ({
+        ...current,
+        reports: current.reports.filter((report) => report.id !== reportToDelete),
+      }));
+      setReportToDelete(null);
+      try {
+        await refresh(history.page);
+      } catch (error) {
+        setMessage(errorMessage(error, "Report deleted, but history could not be refreshed."));
+      }
     } catch (error) {
-      setMessage(errorMessage(error, "Could not delete report."));
+      setDeleteError(errorMessage(error, "Could not delete report."));
     } finally {
       setHistoryBusy(false);
     }
   }
 
-  async function renameReport(report: Report) {
-    const newName = window.prompt("Report name", report.name);
-    if (newName === null) return;
+  function reportNameValidation(name: string) {
+    const trimmed = name.trim();
+    if (trimmed.length < 4 || trimmed.length > 48) {
+      throw new Error("Report name must be between 4 and 48 characters.");
+    }
+  }
+
+  async function renameReport(report: Report, newName: string): Promise<string | null> {
     setHistoryBusy(true);
+    setMessage("");
     try {
+      reportNameValidation(newName);
       const renamed = await watershedApi.renameReport(report.id, newName);
       if (report.id === reportId) setName(renamed.name);
-      setMessage("");
-      await refresh(history.page);
+      setHistory((current) => ({
+        ...current,
+        reports: current.reports.map((item) =>
+          item.id === report.id ? { ...item, name: renamed.name } : item,
+        ),
+      }));
+      try {
+        await refresh(history.page);
+      } catch (error) {
+        setMessage(errorMessage(error, "Report renamed, but history could not be refreshed."));
+      }
+      return null;
     } catch (error) {
-      setMessage(errorMessage(error, "Could not rename report."));
+      return errorMessage(error, "Could not rename report.") || "Could not rename report.";
     } finally {
       setHistoryBusy(false);
     }
@@ -531,14 +570,14 @@ export default function WatershedPage() {
             busy={busy}
             name={name}
             setName={setName}
-            setMessage={setMessage}
+            // setMessage={setMessage}
             selectFile={selectFile}
             clearBoundary={clearBoundary}
             clearResult={clearResult}
             updateSelections={updateSelections}
             selectionsRef={selectionsRef}
             analyze={analyze}
-            message={message}
+            // message={message}
             results={results}
             account={account}
             reportId={reportId}
@@ -552,7 +591,10 @@ export default function WatershedPage() {
             logout={logout}
             getSavedReport={getSavedReport}
             renameReport={renameReport}
-            deleteReport={deleteReport}
+            deleteReport={(id) => {
+              setDeleteError("");
+              setReportToDelete(id);
+            }}
           />}
           rightbar={<>
             {/* onSignedOut - callback function triggered when the user signs out, used to handle any cleanup or state updates
@@ -560,7 +602,7 @@ export default function WatershedPage() {
                 busy - indicates whether the application is currently busy with an operation, used to disable logout when operation is ongoing
             */}
             <RightNav busy={busy} onAuthenticated={authenticated} onSignedOut={signedOut} />
-            <RightFloodExtent
+            <RightFloodExtent                                     //* when the flood extent tool is used, opens right sidebar for flood extent analysis
               key={account?.email ?? "signed-out"}
               signedIn={account !== null}
               watershedBusy={busy}
@@ -584,6 +626,23 @@ export default function WatershedPage() {
           Sign in to preview or print reports.
         </p>
       )}
+      <PopupModalUsers
+        isOpen={reportToDelete !== null}
+        title="Delete report"
+        confirmText="Delete"
+        cancelText="Cancel"
+        isDelete
+        isLoading={historyBusy}
+        onClose={() => {
+          if (!historyBusy) setReportToDelete(null);
+        }}
+        onConfirm={() => void deleteReport()}
+      >
+        <p>Delete this report? This action cannot be undone.</p>
+        {deleteError && (
+          <p role="alert" className="mt-3 text-red-700">{deleteError}</p>
+        )}
+      </PopupModalUsers>
       {previewAuthOpen && (
         <AuthModal
           initialView="login"

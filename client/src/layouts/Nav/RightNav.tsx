@@ -1,22 +1,16 @@
 import {
   BigWave,
-  BoxDashed,
-  CpuAi,
   LogOut,
-  PanelLeftClose,
   PanelRightClose,
   Settings,
-  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useMenu } from "../../stores/menuContext";
 import { useAccount } from "../../stores/AccountContext";
-import AccountSettings from "../../components/common/AccountSettings";
 import AuthModal from "../../Auth/AuthModal";
 import * as authApi from "../../api/Auth/UserAuthApi";
 import { errorMessage } from "../../api/Api";
 import { useMenuItem } from "../../stores/MenuItemContext";
-import Button from "@mui/material/Button";
 import Tooltip from "@mui/material/Tooltip";
 import AccountSettingsUsers from "../../components/common/AccountSettingsUsers";
 
@@ -92,11 +86,11 @@ export default function RightNav({
       {menuOpen && (
         <aside
           className="absolute top-0 right-0 z-[9999] h-screen w-[300px]
-    flex-[0_0_310px] overflow-y-auto
-    [@media_screen_and_(max-width:700px)]:w-full
-    [@media_screen_and_(max-width:700px)]:flex-auto
-    [@media_screen_and_(max-width:700px)]:overflow-visible
-    print:w-full print:overflow-visible"
+                   flex-[0_0_310px] overflow-y-auto
+                   [@media_screen_and_(max-width:700px)]:w-full
+                   [@media_screen_and_(max-width:700px)]:flex-auto
+                   [@media_screen_and_(max-width:700px)]:overflow-visible
+                   print:w-full print:overflow-visible"
         >
           {/* {children} */}
           <div className="absolute top-0 right-0 z-50 h-full w-full overflow-y-auto bg-white">
@@ -157,9 +151,11 @@ export default function RightNav({
                       </div>
                     </Tooltip>
                   ) : (
-                    <span className="text-lg font-bold">Sign In</span>
+                    <span className="text-lg font-semibold px-2.5 py-1 rounded-md bg-[#107871] hover:bg-[#165666] cursor-pointer">Sign In</span>
                   )}
                 </button>
+
+                {/* //? Account Profile options */}
                 {account && profileOpen && (
                   <div className="absolute right-0 top-full z-50 mt-2 w-50 space-y-2 rounded-sm border border-white/15 bg-[#103c47] p-1.5 text-white shadow-xl">
                     {/* <div
@@ -218,6 +214,8 @@ export default function RightNav({
                   Sign in to use these tools.
                 </p>
               )}
+
+              {/* //? Navigation items */}
               {navItems.map((item) => (
                 <button
                   key={item.id}
@@ -259,6 +257,8 @@ export default function RightNav({
           </div>
         </aside>
       )}
+
+      {/* //? If account is signed in, and seetings is open, show account settings */}
       {account && settingsOpen && (
         <AccountSettingsUsers 
           account={account}
@@ -270,6 +270,7 @@ export default function RightNav({
           tabClassName="bg-[#107871]"
         />
       )}
+      {/* //? If account is not signed in, show sign-in modal */}
       {!account && signInOpen && (
         <AuthModal
           initialView="login"

@@ -26,8 +26,8 @@ import { extractGeometry } from "../../utils/geometry";
 import { createBaseMap } from "../../utils/watershed/baseMap";
 import type { BaseMap } from "../../utils/watershed/baseMap";
 import Legend from "./Legend";
-import MapSearch from "./MapSearch";
-import MapAttribution from "./MapAttribution";                        //* when using OpenStreetMap data, you must provide proper attribution.
+import MapSearch from "../map/MapSearch";
+import MapAttribution from "../map/MapAttribution";                        //* when using OpenStreetMap data, you must provide proper attribution.
 import RiverStreamPanel from "../river_stream/RiverStreamPanel";
 import HydrologyStationDetails from "../stations/HydrologyStationDetails";
 import { useRiverBuffer } from "../../hooks/useRiverBuffer";

@@ -1,4 +1,5 @@
 import type { AnalysisError, Results } from "../../types/watershed";
+import { ChartNoAxesCombined } from "lucide-react";
 import Button from "../common/Button";
 
 type Props = {
@@ -7,6 +8,7 @@ type Props = {
   reportId: string | null;
   busy: boolean;
   onSave: () => void;
+  onClick: () => void;
   onPreview: () => void;
   preview?: boolean;
 };
@@ -118,13 +120,35 @@ export default function ResultSummary({
   busy,
   onSave,
   onPreview,
+  onClick,
   preview = false,
 }: Props) {
   return (
-    <section className="border-b mt-[0.8rem] border-[#dce5e8] px-6 py-[22px] [&_h2]:mb-3 [&_h2]:text-[1rem] [&_h2]:font-bold [&_h2]:tracking-[.07em] [&_h2]:uppercase">
-      <h2>Result Summary</h2>
+    <section className="px-5 pt-3 pb-5 [&_h2]:mb-3 [&_h2]:text-xs [&_h2]:font-bold [&_h2]:tracking-[0.08em] [&_h2]:text-[#60777b] [&_h2]:uppercase">
+      <div className="flex items-center justify-between gap-3 ">
+        <h3
+          id="flood-result-heading"
+          tabIndex={-1}
+          className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[#60777b]"
+        >
+          <ChartNoAxesCombined
+            size={14}
+            aria-hidden="true"
+            className="text-[#12776f]"
+          />
+          Current result
+        </h3>
+        <Button
+          variant="secondary"
+          size="small"
+          disabled={busy}
+          onClick={onClick}
+        >
+          Clear
+        </Button>
+      </div>
 
-      <p className="my-4 rounded-sm border-l-4 border-[#103c47] bg-[#103c47]/4 px-3 py-2 text-[.8rem] text-[#103c47]">
+      <div className="my-4 rounded-md border-l-4 border-[#12776f] bg-[#f2f7f7] px-3 py-2 text-xs leading-5 text-[#183c40]">
         <p className="mb-2 text-[.8rem] font-bold text-[#103c47]">
           Note : Data Sources
         </p>
@@ -142,7 +166,7 @@ export default function ResultSummary({
           </li>
           {/* <li><span className="font-semibold text-[#103c47]">Data provider:</span> Antarikchya Pratisthan Nepal (APN).</li> */}
         </ul>
-      </p>
+      </div>
       {!preview && (
         <Button
           className="mb-4 padding flex justify-self-end"
@@ -169,7 +193,7 @@ export default function ResultSummary({
           Save report (reruns analysis)
         </Button>
       )}
-      <div className="pb-7 mb-7 border-b border-[#dce5e8] grid grid-cols-2 gap-2 [&_div]:rounded-[7px] [&_div]:bg-[#e8f2f1] [&_div]:p-3 [&_span]:mt-1 [&_span]:block [&_span]:text-[.75rem] [&_span]:text-[#71858b] [&_strong]:block">
+      <div className="mb-7 grid grid-cols-2 gap-2 border-b border-[#dce5e8] pb-7 [&_div]:rounded-lg [&_div]:border [&_div]:border-[#dce5e8] [&_div]:bg-[#f2f7f7] [&_div]:px-3 [&_div]:py-2.5 [&_span]:mt-1 [&_span]:block [&_span]:text-xs [&_span]:text-[#60777b] [&_strong]:block [&_strong]:text-sm [&_strong]:text-[#183c40]">
         <div>
           <strong>{results.area_km2.toLocaleString()}</strong>
           <span>Area (km²)</span>

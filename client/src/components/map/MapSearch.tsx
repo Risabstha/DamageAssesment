@@ -158,7 +158,6 @@ export default function MapSearch({
               slotProps={{ popper: { sx: { zIndex: 10000 } } }}
             >
               <button
-                title="Search"
                 type="submit"
                 aria-label="Search"
                 className="flex h-10 w-10 pr-1 items-center justify-center cursor-pointer rounded-r-full text-sky-700 hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sky-600"
@@ -203,7 +202,7 @@ export default function MapSearch({
                   ))}
                 </ul>
               )}
-              <p className="border-t border-slate-100 px-3 py-1 text-[10px] text-slate-500">
+              <p className="border-t border-slate-100 px-3 py-1 text-[9px] text-slate-500">
                 Search powered by Esri
               </p>
             </div>

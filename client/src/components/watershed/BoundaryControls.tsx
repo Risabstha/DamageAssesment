@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Download, Map } from "lucide-react";
 import Button from "../common/Button";
 import InputField from "../common/InputField";
 import type { Geometry } from "../../types/watershed";
@@ -172,12 +173,13 @@ export default function BoundaryControls({
 
   return (
     <>
-      <section className="mt-3 border-b border-[#dce5e8] px-5 py-6 print:hidden ">
-        <h2 className="mb-3 text-base font-bold uppercase tracking-[0.07em] text-[#183c40]">
+      <section className="space-y-4 px-5 py-5 print:hidden">
+        <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.08em] text-[#60777b]">
+          <Map size={14} aria-hidden="true" className="text-[#12776f]" />
           Define boundary
         </h2>
 
-        <p className="mb-3 text-[13px] leading-[1.5] text-[#34443b]">
+        <p className="text-xs leading-5 text-[#60777b]">
           Draw or upload up to 3 polygons. Multiple polygons are analyzed where
           they all overlap.
         </p>
@@ -186,11 +188,7 @@ export default function BoundaryControls({
         <div className="flex gap-2">
           <label
             htmlFor={fileInputId}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3
-      rounded-md border border-[#CBD5CC] bg-[#F7F9F6] px-2 py-2
-      text-[13px] text-[#34443B] shadow-sm transition-colors
-      hover:border-[#477A59] hover:bg-[#F0F5F0]
-      focus-within:ring-2 focus-within:ring-[#477A59]/20"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border border-dashed border-[#cbd5cc] bg-white p-2 text-xs text-[#60777b] transition-colors hover:border-[#12776f]/60 focus-within:ring-2 focus-within:ring-[#12776f]/20"
           >
             <input
               id={fileInputId}
@@ -205,8 +203,8 @@ export default function BoundaryControls({
               }}
             />
 
-            <span className="shrink-0 font-semibold">Choose</span>
-            <span className="truncate font-bold">
+            <span className="shrink-0 rounded-md bg-[#edf3f3] px-3 py-1.5 font-semibold text-[#12776f]">Choose</span>
+            <span className="truncate font-semibold">
               GeoJSON or zipped shapefile
             </span>
           </label>
@@ -222,16 +220,16 @@ export default function BoundaryControls({
           </Button>
         </div>
 
-        <p className="mt-2 text-[12px] text-center font-bold leading-[1.5] text-[#71858b]">
+        <p className="text-xs leading-5 text-[#60777b]">
           {selections.length} of 3 polygons selected
         </p>
 
         {/* Selected polygons */}
-        <ul className="mt-2 space-y-1">
+        <ul className="space-y-2">
           {selections.map(({ label }, index) => (
             <li
               key={index}
-              className="flex items-center font-semibold justify-between w-[70%] justify-self-center gap-2 text-[13px]"
+              className="flex items-center justify-between gap-2 rounded-lg border border-[#dce5e8] bg-[#f2f7f7] px-3 py-2 text-xs"
             >
               <span className="truncate text-[#34443b]">{label}</span>
 
@@ -240,7 +238,7 @@ export default function BoundaryControls({
                 disabled={busy}
                 onClick={() => onRemove(index)}
                 aria-label={`Remove polygon ${index + 1}`}
-                className="shrink-0 text-[#c72725] transition-colors hover:text-[#571b1b]"
+                className="shrink-0 font-semibold text-[#a33432] transition-colors hover:text-[#772522] disabled:opacity-50"
               >
                 Remove
               </button>
@@ -251,7 +249,7 @@ export default function BoundaryControls({
         {/* Download options */}
         {selections.length > 0 && (
           <>
-            <div className="mt-5 flex gap-2">
+            <div className="flex gap-2">
               <label htmlFor={downloadFormatId} className="sr-only">
                 Download format
               </label>
@@ -269,10 +267,7 @@ export default function BoundaryControls({
                     setDownloadFormat(value);
                   }
                 }}
-                className="h-10 min-w-0 flex-1 rounded-md border
-          border-[#CBD5CC] bg-white px-2 text-[13px] text-[#34443B]
-          outline-none transition-colors focus:border-[#477A59]
-          focus:ring-2 focus:ring-[#477A59]/15"
+                className="min-w-0 flex-1 rounded-md border border-[#cbd5cc] bg-white px-3 py-2 text-sm text-[#183c40] transition-colors focus:border-[#12776f] focus:outline-none focus:ring-2 focus:ring-[#12776f]/20"
               >
                 <option value="geojson">GeoJSON (.geojson)</option>
                 <option value="kml">KML (.kml)</option>
@@ -282,25 +277,11 @@ export default function BoundaryControls({
               <Button
                 variant="secondary"
                 size="small"
+                aria-label="Download selected boundaries"
                 onClick={() => void downloadSelectedPolygons()}
                 className="shrink-0 flex justify-center items-center"
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="lucide lucide-download preview-icon"
-                >
-                  <path d="M12 15V3" />
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <path d="m7 10 5 5 5-5" />
-                </svg>
+                <Download size={18} aria-hidden="true" />
               </Button>
             </div>
 
@@ -321,7 +302,7 @@ export default function BoundaryControls({
         {/* Report name */}
         <label
           htmlFor={nameInputId}
-          className="mb-1 mt-6 block text-[12px] font-semibold text-[#34443b]"
+          className="block text-xs font-semibold text-[#183c40]"
         >
           Report name (optional)
         </label>
@@ -345,7 +326,7 @@ export default function BoundaryControls({
 
         {/* Analyze */}
         <Button
-          className="mt-6 w-full text-center"
+          className="w-full text-center cursor-pointer"
           disabled={busy || selections.length === 0 || invalidName}
           onClick={onAnalyze}
         >

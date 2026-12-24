@@ -5,7 +5,7 @@ import { createBaseMap } from "../../utils/watershed/baseMap";
 import type { BaseMap } from "../../utils/watershed/baseMap";
 import Button from "../common/Button";
 import ResultSummary from "./ResultSummary";
-import MapAttribution from "./MapAttribution";
+import MapAttribution from "../map/MapAttribution";
 
 type Props = {
   geometry: Geometry;
@@ -18,7 +18,12 @@ type Props = {
   printError: string;
 };
 
-export function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
+export function ReportMap({
+  geometry,
+  overlay,
+  baseMap,
+  onLoadingChange,
+}: {
   geometry: Geometry;
   overlay: Results["lulc_overlay"];
   baseMap: BaseMap;
@@ -37,7 +42,8 @@ export function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
     let tilesLoading = true;
     let imageLoading = !!overlay && !("error" in overlay);
     let invalidBoundary = false;
-    const updateLoading = () => onLoadingChange(!invalidBoundary && (tilesLoading || imageLoading));
+    const updateLoading = () =>
+      onLoadingChange(!invalidBoundary && (tilesLoading || imageLoading));
     const map = L.map(element.current, {
       zoomControl: false,
       attributionControl: false,
@@ -83,7 +89,9 @@ export function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
     tiles.on("tileerror", () => setTileError(true));
     tiles.addTo(map);
     const fit = () => {
-      const padding = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const padding = Number.parseFloat(
+        getComputedStyle(document.documentElement).fontSize,
+      );
       const bounds = boundary.getBounds();
       if (!bounds.isValid()) {
         invalidBoundary = true;
@@ -101,8 +109,11 @@ export function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
         return;
       }
       if (mapContainer.clientWidth <= 2 * padding) return;
-      const maxHeight = 100 * 96 / 25.4;
-      const width = Math.min(mapContainer.clientWidth, 2 * padding + (maxHeight - 2 * padding) * ratio);
+      const maxHeight = (100 * 96) / 25.4;
+      const width = Math.min(
+        mapContainer.clientWidth,
+        2 * padding + (maxHeight - 2 * padding) * ratio,
+      );
       const height = 2 * padding + (width - 2 * padding) / ratio;
       mapElement.style.width = `${width}px`;
       mapElement.style.height = `${height}px`;
@@ -120,22 +131,56 @@ export function ReportMap({ geometry, overlay, baseMap, onLoadingChange }: {
 
   return (
     <>
-      {tileError && <p role="alert" className="my-2 text-sm text-[#a33432]">Some map tiles could not be loaded. Check your connection before printing.</p>}
-      {overlayError && <p role="alert" className="my-2 text-sm text-[#a33432]">The land-cover overlay could not be loaded.</p>}
-      {boundaryError && <p role="alert" className="my-2 text-sm text-[#a33432]">The report boundary cannot be displayed on the map.</p>}
-      {!overlay && <p className="my-2 text-sm text-[#60777d]">No land-cover overlay is available for this report.</p>}
+      {tileError && (
+        <p role="alert" className="my-2 text-sm text-[#a33432]">
+          Some map tiles could not be loaded. Check your connection before
+          printing.
+        </p>
+      )}
+      {overlayError && (
+        <p role="alert" className="my-2 text-sm text-[#a33432]">
+          The land-cover overlay could not be loaded.
+        </p>
+      )}
+      {boundaryError && (
+        <p role="alert" className="my-2 text-sm text-[#a33432]">
+          The report boundary cannot be displayed on the map.
+        </p>
+      )}
+      {!overlay && (
+        <p className="my-2 text-sm text-[#60777d]">
+          No land-cover overlay is available for this report.
+        </p>
+      )}
       <div ref={container} className="w-full">
-        <div ref={element} aria-label="Report land-cover map" className="mx-auto overflow-hidden rounded-lg border border-[#dce5e8]" />
+        <div
+          ref={element}
+          aria-label="Report land-cover map"
+          className="mx-auto overflow-hidden rounded-lg border border-[#dce5e8]"
+        />
       </div>
       <p className="mt-1 text-center text-xs text-[#60777d]">
-        <a href="https://leafletjs.com">Leaflet</a> | <MapAttribution baseMap={baseMap} />
+        <a href="https://leafletjs.com">Leaflet</a> |{" "}
+        <MapAttribution baseMap={baseMap} />
       </p>
-      <p className="mt-2 text-xs text-[#60777d]">Red outline: analysis boundary. Land-cover colors correspond to the legend below.</p>
+      <p className="mt-2 text-xs text-[#60777d]">
+        Red outline: analysis boundary. Land-cover colors correspond to the
+        legend below.
+      </p>
     </>
   );
 }
 
-export default function ReportPreview({ geometry, results, name, baseMap, onClose, onPrint, printChecking, printError }: Props) {
+export default function ReportPreview({
+  geometry,
+  results,
+  name,
+  baseMap,
+  onClose,
+  onPrint,
+  printChecking,
+  printError,
+}: Props) {
   const dialog = useRef<HTMLDivElement>(null);
   const [mapLoading, setMapLoading] = useState(true);
 
@@ -153,12 +198,21 @@ export default function ReportPreview({ geometry, results, name, baseMap, onClos
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose();
         if (event.key !== "Tab") return;
-        const focusable = event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], [tabindex='0']");
+        const focusable = event.currentTarget.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), a[href], [tabindex='0']",
+        );
         if (!focusable.length) return;
-        if (event.shiftKey && (document.activeElement === focusable[0] || document.activeElement === event.currentTarget)) {
+        if (
+          event.shiftKey &&
+          (document.activeElement === focusable[0] ||
+            document.activeElement === event.currentTarget)
+        ) {
           event.preventDefault();
           focusable[focusable.length - 1].focus();
-        } else if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
+        } else if (
+          !event.shiftKey &&
+          document.activeElement === focusable[focusable.length - 1]
+        ) {
           event.preventDefault();
           focusable[0].focus();
         }
@@ -167,22 +221,66 @@ export default function ReportPreview({ geometry, results, name, baseMap, onClos
     >
       <div className="mx-auto max-w-[186mm]">
         <div className="mb-3 flex justify-end gap-2 print:hidden">
-          <Button variant="secondary" size="small" onClick={onClose}>Close preview</Button>
-          <Button size="small" disabled={mapLoading || printChecking} onClick={onPrint}>Print / save PDF</Button>
+          <Button variant="secondary" size="small" onClick={onClose}>
+            Close preview
+          </Button>
+          <Button
+            size="small"
+            disabled={mapLoading || printChecking}
+            onClick={onPrint}
+          >
+            Print / save PDF
+          </Button>
         </div>
-        {printError && <p role="alert" className="mb-3 text-right text-sm text-white print:hidden">{printError}</p>}
-        {mapLoading && <p role="status" className="mb-3 text-right text-sm text-white print:hidden">Loading report map…</p>}
+        {printError && (
+          <p
+            role="alert"
+            className="mb-3 text-right text-sm text-white print:hidden"
+          >
+            {printError}
+          </p>
+        )}
+        {mapLoading && (
+          <p
+            role="status"
+            className="mb-3 text-right text-sm text-white print:hidden"
+          >
+            Loading report map…
+          </p>
+        )}
         <article className="bg-white px-6 py-7 text-[#172e3b] shadow-xl sm:px-10 print:px-10 print:py-7 print:shadow-none print:[print-color-adjust:exact]">
           <header className="border-b-2 border-[#12776f] pb-5">
-            <p className="text-xs font-bold tracking-[.16em] text-[#12776f] uppercase">Antarikchya Disaster Protocol</p>
-            <h1 id="report-preview-title" className="mt-2 text-2xl font-bold">Damage Assessment Report</h1>
-            <p className="mt-2 text-sm text-[#60777d]">{name.trim() || "Untitled report"}</p>
+            <p className="text-xs font-bold tracking-[.16em] text-[#12776f] uppercase">
+              Antarikchya Disaster Protocol
+            </p>
+            <h1 id="report-preview-title" className="mt-2 text-2xl font-bold">
+              Damage Assessment Report
+            </h1>
+            <p className="mt-2 text-sm text-[#60777d]">
+              {name.trim() || "Untitled report"}
+            </p>
           </header>
           <section className="mt-6 print:break-inside-avoid">
-            <h2 className="mb-3 text-base font-bold tracking-[.07em] uppercase">Land-cover map</h2>
-            <ReportMap geometry={geometry} overlay={results.lulc_overlay} baseMap={baseMap} onLoadingChange={setMapLoading} />
+            <h2 className="mb-3 text-base font-bold tracking-[.07em] uppercase">
+              Land-cover map
+            </h2>
+            <ReportMap
+              geometry={geometry}
+              overlay={results.lulc_overlay}
+              baseMap={baseMap}
+              onLoadingChange={setMapLoading}
+            />
           </section>
-          <ResultSummary results={results} user={null} reportId={null} busy={false} onSave={() => {}} onPreview={() => {}} preview />
+          <ResultSummary
+            results={results}
+            user={null}
+            reportId={null}
+            busy={false}
+            onSave={() => {}}
+            onPreview={() => {}}
+            onClick={() => {}}
+            preview
+          />
         </article>
       </div>
     </div>

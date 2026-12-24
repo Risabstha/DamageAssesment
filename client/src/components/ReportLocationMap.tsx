@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import type { Geometry } from "../types/watershed";
 import { createBaseMap } from "../utils/watershed/baseMap";
-import MapAttribution from "./watershed/MapAttribution";
+import MapAttribution from "./map/MapAttribution";
 
 export default function ReportLocationMap({
   geometry,
