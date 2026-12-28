@@ -20,8 +20,8 @@ import { RolesGuard } from '../common/guards/roles/roles.guard.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { LimitedPaginationParamsPipe } from '../common/pipes/pagination.pipes.js';
 import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
-import { CreateStationPipe, StationIdPipe, StationStatusPipe, UpdateStationPipe } from './station.pipes.js';
-import type { CreateStationInput, StationStatusInput, UpdateStationInput } from './station.pipes.js';
+import { CreateStationPipe, StationIdPipe, StationStatusPipe, UpdateStationPipe } from '../common/pipes/station.pipes.js';
+import type { CreateStationInput, StationStatusInput, UpdateStationInput } from '../common/pipes/station.pipes.js';
 
 @Controller('api/station')
 export class StationController {

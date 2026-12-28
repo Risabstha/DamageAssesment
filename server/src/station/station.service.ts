@@ -24,7 +24,7 @@ import { dirname, resolve } from 'node:path';
 import { DhmHydrologyStation } from '../database/entities/dhm_hydrology_station.entity.js';
 import { RedisStore } from '../config/redis.store.js';
 import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
-import { CreateStationInput } from './station.pipes.js';
+import { CreateStationInput } from '../common/pipes/station.pipes.js';
 
 // --------------------------------------------------
 // CONFIGURATION

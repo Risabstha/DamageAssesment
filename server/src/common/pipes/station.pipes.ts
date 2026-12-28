@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PipeTransform } from '@nestjs/common';
-import type { DhmHydrologyStation } from '../database/entities/dhm_hydrology_station.entity.js';
+import type { DhmHydrologyStation } from '../../database/entities/dhm_hydrology_station.entity.js';
 
 export type CreateStationInput = {
   station_id: number;

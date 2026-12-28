@@ -6,7 +6,7 @@ import request from 'supertest';
 import { AuthGuard } from '../common/guards/auth/auth.guard.js';
 import type { AuthenticatedRequest } from '../common/guards/auth/auth.guard.js';
 import { RolesGuard } from '../common/guards/roles/roles.guard.js';
-import { CreateStationPipe, UpdateStationPipe } from './station.pipes.js';
+import { CreateStationPipe, UpdateStationPipe } from '../common/pipes/station.pipes.js';
 import { StationController, StationManagementController } from './station.controller.js';
 import { StationService } from './station.service.js';
 
