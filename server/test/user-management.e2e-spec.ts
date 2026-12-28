@@ -19,7 +19,7 @@ import { ReportEntity } from '../src/database/entities/report.entity.js';
 import { EmailVerificationTokenEntity } from '../src/database/entities/email-verification-token.entity.js';
 import { AnalysisService } from '../src/watershed/analysis.service.js';
 import { StationService } from '../src/station/station.service.js';
-import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits } from './postgres.js';
+import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits, testAuthProfiles } from './postgres.js';
 
 describe('user management', () => {
   let app: INestApplication;
@@ -42,7 +42,7 @@ describe('user management', () => {
       .overrideProvider(AUTH_CONFIG).useValue(testAuthConfig)
       .overrideProvider(RateLimitService).useValue({ ...testRateLimits, userAccountActionRateLimiter: actions })
       .overrideProvider(REDIS_CONFIG).useValue(testRedisConfig)
-      .overrideProvider(RedisStore).useValue({})
+      .overrideProvider(RedisStore).useValue(testAuthProfiles)
       .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({ sendMail: async () => ({ accepted: ['test'], rejected: [] }) })
       .overrideProvider(AnalysisService).useValue({})
       .overrideProvider(StationService).useValue({ getStations: () => ({ stations: [], failed_station_ids: [] }) })
@@ -55,6 +55,7 @@ describe('user management', () => {
     if (database) await closeTestDatabase(database);
     if (app) await app.close();
   });
+
 
   it('updates, verifies, lists and deletes users while protecting the bootstrap account', async () => {
     const admin = request.agent(app.getHttpServer());

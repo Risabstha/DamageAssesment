@@ -6,6 +6,14 @@ import { databaseOptions } from '../src/database/database.options.js';
 import type { AuthConfig } from '../src/config/auth.config.js';
 import type { RedisConfig } from '../src/config/redis.config.js';
 import type { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
+import type { RedisStore } from '../src/config/redis.store.js';
+
+export const testAuthProfiles = {
+  getAuthSession: async () => null,
+  setAuthSession: async () => {},
+  deleteAuthSession: async () => {},
+  invalidateAuthSessionsForUser: async () => {},
+} satisfies Pick<RedisStore, 'getAuthSession' | 'setAuthSession' | 'deleteAuthSession' | 'invalidateAuthSessionsForUser'>;
 
 export const testRateLimits = {
   key: (category: string, identifier: string) => `${category}:${identifier}`,

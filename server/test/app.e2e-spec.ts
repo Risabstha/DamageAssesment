@@ -6,7 +6,7 @@ import { AppModule } from './../src/app.module.js';
 import { StationService } from '../src/station/station.service.js';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import type { DataSource } from 'typeorm';
-import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits } from './postgres.js';
+import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits, testAuthProfiles } from './postgres.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
 import { AUTH_CONFIG } from '../src/config/auth.config.js';
 import { REDIS_CONFIG } from '../src/config/redis.config.js';
@@ -26,7 +26,7 @@ describe('AppController (e2e)', () => {
       .overrideProvider(AUTH_CONFIG).useValue(testAuthConfig)
       .overrideProvider(RateLimitService).useValue(testRateLimits)
       .overrideProvider(REDIS_CONFIG).useValue(testRedisConfig)
-      .overrideProvider(RedisStore).useValue({})
+      .overrideProvider(RedisStore).useValue(testAuthProfiles)
       .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({})
       .overrideProvider(StationService).useValue({
         getStations: () => ({ stations: [], failed_station_ids: [], expected_station_count: 5 }),

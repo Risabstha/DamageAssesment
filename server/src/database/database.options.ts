@@ -5,6 +5,7 @@ import { UserEntity } from './entities/user.entity.js';
 import { RoleEntity } from './entities/role.entity.js';
 import { EmailVerificationTokenEntity } from './entities/email-verification-token.entity.js';
 import { FloodExtentEntity } from './entities/flood_extent.entity.js';
+import { DhmHydrologyStation } from './entities/dhm_hydrology_station.entity.js';
 import { CreateAccountsAndReports1796011200000 } from './migrations/1796011200000-create-accounts-and-reports.js';
 import { CreateRoles1796012400000 } from './migrations/1796012400000-create-roles.js';
 import { AddPasswordVersion1796016000000 } from './migrations/1796016000000-add-password-version.js';
@@ -20,10 +21,15 @@ import { AllowLongFloodImagePaths1796020800000 } from './migrations/179602080000
 import { AddFloodPreviewUrl1796021400000 } from './migrations/1796021400000-add-flood-preview-url.js';
 import { AddFloodInputSources1796022000000 } from './migrations/1796022000000-add-flood-input-sources.js';
 import { StoreFloodOutputPaths1796022600000 } from './migrations/1796022600000-store-flood-output-paths.js';
+import { RemoveHydrologyObservationsFromStations1798352400000 } from './migrations/1798352400000-remove-hydrology-observations-from-stations.js';
+import { addElevationToHydrologyStations1798352400000 } from './migrations/add-elevation.js';
 
 
 
-//?
+//? On startup, TypeORM connects to the database and checks its migration-history table (usually named migrations) 
+//  to see which migrations have run. 
+//? It runs any that are missing from that history.
+
 export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptions, { type: 'postgres' }> {
   for (const key of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) {
     if (!env[key]) throw new Error(`Missing PostgreSQL configuration: ${key}.`);
@@ -39,7 +45,7 @@ export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptio
     username: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
-    entities: [UserEntity, SessionEntity, ReportEntity, RoleEntity, EmailVerificationTokenEntity, FloodExtentEntity],
+    entities: [UserEntity, SessionEntity, ReportEntity, RoleEntity, EmailVerificationTokenEntity, FloodExtentEntity, DhmHydrologyStation],
     migrations: [
       CreateAccountsAndReports1796011200000,
       CreateRoles1796012400000,
@@ -56,8 +62,10 @@ export function databaseOptions(env: NodeJS.ProcessEnv): Extract<DataSourceOptio
       AddFloodPreviewUrl1796021400000,
       AddFloodInputSources1796022000000,
       StoreFloodOutputPaths1796022600000,
+      RemoveHydrologyObservationsFromStations1798352400000,
+      addElevationToHydrologyStations1798352400000
     ],
-    migrationsRun: true,
+    migrationsRun: true,          //* migrations auto-run when the server connects to PostgreSQL
     synchronize: false,
     connectTimeoutMS: 5000,
   };

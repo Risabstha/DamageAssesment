@@ -1,9 +1,13 @@
 import { Module } from '@nestjs/common';
-import { StationController } from './station.controller.js';
+import { StationController, StationManagementController } from './station.controller.js';
 import { StationService } from './station.service.js';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { DhmHydrologyStation } from '../database/entities/dhm_hydrology_station.entity.js';
+import { AuthModule } from '../auth/auth.module.js';
 
 @Module({
-  controllers: [StationController],
+  imports: [AuthModule, TypeOrmModule.forFeature([DhmHydrologyStation])],
+  controllers: [StationController, StationManagementController],
   providers: [StationService]
 })
 export class StationModule {}

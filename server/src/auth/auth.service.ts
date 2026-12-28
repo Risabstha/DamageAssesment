@@ -144,6 +144,7 @@ export class AuthService implements OnApplicationBootstrap {
     return this.sessionService.validate(req, kind);
   }
 
+  //? AuthGuard uses requireUser to ensure that a user is authenticated before accessing certain routes. It sends UnauthorizedException if the user is not signed in.
   async requireUser(req: Request, kind: SessionKind = 'user'): Promise<AuthUser> {
     const user = await this.current(req, kind);
     if (!user) {

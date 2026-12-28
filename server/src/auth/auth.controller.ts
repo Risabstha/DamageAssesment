@@ -41,7 +41,10 @@ export class AuthController {
     private readonly emailVerification: EmailVerificationService,
   ) {}
 
-  //! Use redis to store the user session and authentication token for efficient session management(which user frequently accesses)
+  //? When user request for their own profile information: Retrieve from redis if stored, (updating profile also update redis cache)
+  //? When user request for profile with valid session_token: Retrieve from redis cache if available and fallback to database if not found
+  //! Login itself doesn’t populate the session cache. It stores the token hash in PostgreSQL and sends the raw token in an HTTP-only cookie.
+  //! On the first subsequent authenticated request, findSessionUser checks Redis, validates against PostgreSQL on a miss, then caches the user information under the token hash. Subsequent requests can use Redis.
   @Get('me')                      //* It checks if the user has valid session if not sends "null" instead of 403
   async me(@Req() req: Request) {
     const user = await this.auth.current(req); //* req contains the HTTPonly cookie with the authentication token

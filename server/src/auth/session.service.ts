@@ -112,8 +112,8 @@ export class SessionService {
 
   async revoke(req: Request, res: Response, kind: SessionKind = 'user'): Promise<void> {
     const token = this.token(req, kind);
-    if (token) await this.authRepository.deleteSession(this.hashToken(token));
     res.clearCookie(sessionCookies[kind], { path: '/' });
+    if (token) await this.authRepository.deleteSession(this.hashToken(token));
   }
 
   private generateSession() {

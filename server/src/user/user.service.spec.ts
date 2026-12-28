@@ -6,6 +6,7 @@ import type { UserRepository } from './user.repository.js';
 import type { PasswordService } from '../auth/password.service.js';
 import type { RateLimitService } from '../common/middleware/rateLimit.middleware.js';
 import { UserService } from './user.service.js';
+import type { RedisStore } from '../config/redis.store.js';
 
 describe('UserService', () => {
   const id = 'fa4bfddd-df31-4b52-aab3-bc3800952d4d';
@@ -14,7 +15,10 @@ describe('UserService', () => {
   const sessions = { delete: vi.fn().mockResolvedValue(undefined) };
   const manager = { getRepository: vi.fn().mockImplementation(entity => entity.name === 'UserEntity' ? users : sessions) } as unknown as EntityManager;
   const repository = {
-    withLockedUser: vi.fn(async (_id: string, action: (user: UserEntity, manager: EntityManager) => Promise<void>) => action(user, manager)),
+    withLockedUser: vi.fn(async <T>(_id: string, action: (user: UserEntity, manager: EntityManager) => Promise<T>) => action(user, manager)),
+    update: vi.fn(),
+    verify: vi.fn(),
+    deleteMany: vi.fn(),
     list: vi.fn(), findByEmail: vi.fn(),
   };
   const passwords = { matches: vi.fn(), createHash: vi.fn().mockResolvedValue({ salt: 'new', password_hash: 'newhash' }) };
@@ -28,10 +32,14 @@ describe('UserService', () => {
     recordPasswordSuccess: vi.fn().mockResolvedValue(unlocked),
     clearPasswordFailures: vi.fn().mockResolvedValue(undefined),
   };
+  const cache = {
+    invalidateAuthSessionsForUser: vi.fn().mockResolvedValue(undefined),
+  };
   const service = new UserService(
     repository as unknown as UserRepository,
     passwords as unknown as PasswordService,
     { userAccountActionRateLimiter: limiter } as unknown as RateLimitService,
+    cache as unknown as RedisStore,
   );
   const input = { currentPassword: 'OldPass1', newPassword: 'NewPass1' };
 
@@ -41,6 +49,7 @@ describe('UserService', () => {
     await service.updateProfile(id, { username: 'Updated' });
     expect(users.update).toHaveBeenCalledWith(1, { username: 'Updated' });
     expect(limiter.recordProfileUpdateSuccess).toHaveBeenCalledWith(id);
+    expect(cache.invalidateAuthSessionsForUser).toHaveBeenCalledWith(1);
     limiter.isProfileUpdateLocked.mockResolvedValueOnce({ locked: true, retryAfterSeconds: 20 });
     await expect(service.updateProfile(id, { username: 'Updated' })).rejects.toBeInstanceOf(HttpException);
     expect(users.update).toHaveBeenCalledTimes(1);
@@ -51,6 +60,13 @@ describe('UserService', () => {
       .rejects.toThrow('New username cannot be the same as the current username.');
     expect(users.update).not.toHaveBeenCalled();
     expect(limiter.recordProfileUpdateSuccess).not.toHaveBeenCalled();
+    expect(cache.invalidateAuthSessionsForUser).not.toHaveBeenCalled();
+  });
+
+  it('surfaces session invalidation failures after a profile update', async () => {
+    cache.invalidateAuthSessionsForUser.mockRejectedValueOnce(new Error('Cache unavailable'));
+    await expect(service.updateProfile(id, { username: 'Updated' })).rejects.toThrow('Cache unavailable');
+    expect(users.update).toHaveBeenCalledWith(1, { username: 'Updated' });
   });
 
   it('records incorrect passwords and rejects a locked account', async () => {
@@ -70,8 +86,24 @@ describe('UserService', () => {
     await service.updatePassword(id, input);
     expect(users.update).toHaveBeenCalledWith(1, { salt: 'new', password_hash: 'newhash' });
     expect(sessions.delete).toHaveBeenCalledWith({ user_id: 1 });
+    expect(cache.invalidateAuthSessionsForUser).toHaveBeenCalledWith(1);
     expect(limiter.recordPasswordSuccess).toHaveBeenCalledWith(id);
     expect(limiter.clearPasswordFailures).toHaveBeenCalledWith(id);
+  });
+
+  it('invalidates cached sessions after administrative user changes', async () => {
+    repository.update.mockResolvedValueOnce(2);
+    repository.verify.mockResolvedValueOnce(3);
+    repository.deleteMany.mockResolvedValueOnce([4, 5]);
+
+    await service.update(id, { username: 'Renamed' });
+    await service.verify(id);
+    await service.deleteMany([id, 'another-id']);
+
+    expect(cache.invalidateAuthSessionsForUser).toHaveBeenNthCalledWith(1, 2);
+    expect(cache.invalidateAuthSessionsForUser).toHaveBeenNthCalledWith(2, 3);
+    expect(cache.invalidateAuthSessionsForUser).toHaveBeenNthCalledWith(3, 4);
+    expect(cache.invalidateAuthSessionsForUser).toHaveBeenNthCalledWith(4, 5);
   });
 
   it('counts only visible users and preserves role-specific fields', async () => {

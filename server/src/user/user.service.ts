@@ -14,6 +14,7 @@ import { UserRepository } from './user.repository.js';
 import type { ListedUser } from './user.repository.js';
 import type { AdminUserUpdate, PasswordUpdate } from './user.pipes.js';
 import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
+import { RedisStore } from '../config/redis.store.js';
 
 /*
   ? QueryBuilder in TypeORM allows you to construct SQL queries programmatically with fine-grained control. When the query is complex, involving multiple conditions, joins, or custom selections, QueryBuilder is preferred over simple repository methods. 
@@ -32,6 +33,7 @@ export class UserService {
     private readonly repository: UserRepository,
     private readonly passwords: PasswordService,
     private readonly rates: RateLimitService,
+    private readonly cache: RedisStore,
   ) {}
 
   //? runs withLockedUser ==> inside withLockedUser (db transaction :- find and locks the user row for update) ==> inside withLockedUser callback function is executed with the locked user and transaction manager.
@@ -39,7 +41,7 @@ export class UserService {
     publicId: string,
     input: { username: string },
   ): Promise<void> {
-    await this.repository.withLockedUser(publicId, async (user, manager) => {
+    const userId = await this.repository.withLockedUser(publicId, async (user, manager) => {
       //* Finds and locks the user in a database transaction, then runs this callback. The callback receives the locked user and the transaction’s manager
       const limiter = this.rates.userAccountActionRateLimiter; //* Gets the account-action rate limiter.
       this.requireUnlocked(await limiter.isProfileUpdateLocked(publicId)); //* Checks whether profile updates are currently locked for this user.
@@ -49,11 +51,13 @@ export class UserService {
         );
       await manager.getRepository(UserEntity).update(user.id, input); //* Updates the user’s database row using its internal ID (id -PK column).
       await limiter.recordProfileUpdateSuccess(publicId); //* Records the successful update in Redis for rate limiting.
+      return user.id;
     });
+    await this.cache.invalidateAuthSessionsForUser(userId);
   }
 
   async updatePassword(publicId: string, input: PasswordUpdate): Promise<void> {
-    await this.repository.withLockedUser(publicId, async (user, manager) => {
+    const userId = await this.repository.withLockedUser(publicId, async (user, manager) => {
       const limiter = this.rates.userAccountActionRateLimiter;
       this.requireUnlocked(await limiter.isPasswordFailureLocked(publicId));
       this.requireUnlocked(await limiter.isPasswordSuccessLocked(publicId));
@@ -75,7 +79,9 @@ export class UserService {
       await manager.getRepository(SessionEntity).delete({ user_id: user.id });
       await limiter.recordPasswordSuccess(publicId);
       await limiter.clearPasswordFailures(publicId);
+      return user.id;
     });
+    await this.cache.invalidateAuthSessionsForUser(userId);
   }
 
   async list(
@@ -110,15 +116,18 @@ export class UserService {
     return this.publicUser(user);
   }
 
-  update(publicId: string, input: AdminUserUpdate) {
-    return this.repository.update(publicId, input);
+  async update(publicId: string, input: AdminUserUpdate): Promise<void> {
+    const userId = await this.repository.update(publicId, input);
+    await this.cache.invalidateAuthSessionsForUser(userId);
   }
 
-  verify(publicId: string) {
-    return this.repository.verify(publicId);
+  async verify(publicId: string): Promise<void> {
+    const userId = await this.repository.verify(publicId);
+    await this.cache.invalidateAuthSessionsForUser(userId);
   }
-  deleteMany(publicIds: string[]) {
-    return this.repository.deleteMany(publicIds);
+  async deleteMany(publicIds: string[]): Promise<void> {
+    const userIds = await this.repository.deleteMany(publicIds);
+    await Promise.all(userIds.map((userId) => this.cache.invalidateAuthSessionsForUser(userId)));
   }
 
   private publicUser(

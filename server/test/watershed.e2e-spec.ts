@@ -12,7 +12,7 @@ import { UserEntity } from '../src/database/entities/user.entity.js';
 import { RoleEntity } from '../src/database/entities/role.entity.js';
 import { SessionEntity } from '../src/database/entities/session.entity.js';
 import { ReportEntity } from '../src/database/entities/report.entity.js';
-import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits } from './postgres.js';
+import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits, testAuthProfiles } from './postgres.js';
 import { RateLimitService } from '../src/common/middleware/rateLimit.middleware.js';
 import { AUTH_CONFIG } from '../src/config/auth.config.js';
 import { REDIS_CONFIG } from '../src/config/redis.config.js';
@@ -57,7 +57,7 @@ describe('watershed reports', () => {
       .overrideProvider(AUTH_CONFIG).useValue(testAuthConfig)
       .overrideProvider(RateLimitService).useValue(testRateLimits)
       .overrideProvider(REDIS_CONFIG).useValue(testRedisConfig)
-      .overrideProvider(RedisStore).useValue({})
+      .overrideProvider(RedisStore).useValue(testAuthProfiles)
       .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({
         sendMail: async (options: { to: string; text: string }) => {
           const token = options.text.match(/\/verify-email\?token=([0-9a-f]{64})/)?.[1];

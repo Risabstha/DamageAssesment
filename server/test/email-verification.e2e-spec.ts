@@ -22,7 +22,7 @@ import { EmailVerificationTokenEntity } from '../src/database/entities/email-ver
 import { AddEmailVerification1796018400000 } from '../src/database/migrations/1796018400000-add-email-verification.js';
 import { AnalysisService } from '../src/watershed/analysis.service.js';
 import { StationService } from '../src/station/station.service.js';
-import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits } from './postgres.js';
+import { createTestDatabase, closeTestDatabase, testAuthConfig, testRedisConfig, testRateLimits, testAuthProfiles } from './postgres.js';
 
 describe('email verification', () => {
   let app: INestApplication<App>;
@@ -52,7 +52,7 @@ describe('email verification', () => {
       .overrideProvider(AUTH_CONFIG).useValue(testAuthConfig)
       .overrideProvider(RateLimitService).useValue(testRateLimits)
       .overrideProvider(REDIS_CONFIG).useValue(testRedisConfig)
-      .overrideProvider(RedisStore).useValue({})
+      .overrideProvider(RedisStore).useValue(testAuthProfiles)
       .overrideProvider(PASSWORD_RESET_MAIL_TRANSPORT).useValue({ sendMail })
       .overrideProvider(AnalysisService).useValue({})
       .overrideProvider(StationService).useValue({ getStations: () => ({ stations: [], failed_station_ids: [] }) })

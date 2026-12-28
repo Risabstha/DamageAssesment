@@ -90,8 +90,8 @@ export class UserRepository {
     });
   }
 
-  async update(publicId: string, input: AdminUserUpdate): Promise<void> {
-    await this.withLockedUser(publicId, async (user, manager) => {
+  async update(publicId: string, input: AdminUserUpdate): Promise<number> {
+    return this.withLockedUser(publicId, async (user, manager) => {
       if (input.role !== undefined && input.role !== 'superadmin')
         this.protectBootstrap(user);
       const changes: { username?: string; role_id?: number } = {};
@@ -103,20 +103,22 @@ export class UserRepository {
         changes.role_id = role.role_id;
       }
       await manager.getRepository(UserEntity).update(user.id, changes);
+      return user.id;
     });
   }
 
-  async verify(publicId: string): Promise<void> {
-    await this.withLockedUser(publicId, async (user, manager) => {
+  async verify(publicId: string): Promise<number> {
+    return this.withLockedUser(publicId, async (user, manager) => {
       await manager
         .getRepository(UserEntity)
         .update(user.id, { email_verified: true });
       await manager.getRepository(EmailVerificationTokenEntity).delete({ user_id: user.id });
+      return user.id;
     });
   }
 
-  async deleteMany(publicIds: string[]): Promise<void> {
-    await this.dataSource.transaction(async manager => {
+  async deleteMany(publicIds: string[]): Promise<number[]> {
+    return this.dataSource.transaction(async manager => {
       const users = await manager.getRepository(UserEntity).createQueryBuilder('user')      //* users table alias is 'user'
        //! :publicIds is a query parameter supplied by { publicIds }.   
        //   * PostgreSQL’s ANY checks whether a comparison is true for at least one value in an array.
@@ -138,6 +140,7 @@ export class UserRepository {
       await manager.createQueryBuilder().delete().from(UserEntity)
         .where('id = ANY(CAST(:ids AS integer[]))', { ids })
         .execute();
+      return ids;
     });
   }
 
