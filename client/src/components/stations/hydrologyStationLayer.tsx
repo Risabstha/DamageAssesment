@@ -1,10 +1,9 @@
 import L from "leaflet";
-import { getHydrologyStations } from "../../api/Station/HydrologyStationsApi";
+import { subscribeHydrologyStations } from "../../api/Station/HydrologyStationsApi";
 import type {
   HydrologyStation,
   HydrologyStationsResponse,
 } from "../../api/Station/HydrologyStationsApi";
-import { errorMessage } from "../../api/Api";
 
 export type StationLayerState = {
   enabled: boolean;
@@ -39,8 +38,7 @@ export function createHydrologyStationLayer(
   let suppressFocusTooltip = false;
   let enabled = true;
   let disposed = false;
-  let controller: AbortController | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let disconnect: (() => void) | null = null;
   let lastData = "";
   let message = "Loading hydrology stations…";
   let error = false;
@@ -203,44 +201,28 @@ export function createHydrologyStationLayer(
     onDetailsChange(details);
   }
 
-  async function refresh() {
-    if (disposed || controller) return;
-
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-
-    const request = new AbortController();
-    controller = request;
-
-    try {
-      const data = await getHydrologyStations(request.signal);
-
-      if (disposed || request.signal.aborted) return;
-
+  function refresh() {
+    if (disposed) return;
+    disconnect?.();
+    message = "Loading hydrology stations…";
+    error = false;
+    notify();
+    disconnect = subscribeHydrologyStations(data => {
+      if (disposed) return;
       render(data);
 
       const missing = data.stations.length < data.expected_station_count;
 
       error = data.failed_station_ids.length > 0 || missing;
-
-      message = error
-        // ? `Some station data is unavailable or stale (${data.stations.length}/${data.expected_station_count} available).`
-        ? `Some station data is unavailable.`
-        : "";
-    } catch (failure: unknown) {
-      if (disposed || request.signal.aborted) return;
-
-      error = true;
-      message = errorMessage(failure, "Could not load hydrology stations.");
-    } finally {
-      if (disposed || request.signal.aborted) return;
-
-      controller = null;
-
+      console.log("failed_station_id:",data.failed_station_ids)
+      message = error ? "Some station data is unavailable." : "";
       notify();
-
-      timer = setTimeout(refresh, error ? 10_000 : 60_000);
-    }
+    }, failure => {
+      if (disposed) return;
+      error = true;
+      message = failure;
+      notify();
+    });
   }
 
   notify();
@@ -256,8 +238,7 @@ export function createHydrologyStationLayer(
     retry: refresh,
     dispose() {
       disposed = true;
-      controller?.abort();
-      if (timer !== null) clearTimeout(timer);
+      disconnect?.();
       map.getContainer().removeEventListener("keydown", handleEscape);
       layer.remove();
       onDetailsChange([]);

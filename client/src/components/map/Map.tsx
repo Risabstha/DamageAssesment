@@ -56,6 +56,7 @@ type Props = {
   onBaseMapChange: (baseMap: BaseMap) => void;
   layers: MapLayers | null;
   layersLoading: boolean;
+  suspendAnalysisLayers: boolean;       //* temporarily hides/suspends interactive analysis layers while preview is being checked or displayed.
 };
 
 //? Legend text for a building or ward layer that cannot be drawn: failed, above its display limit, or empty.
@@ -108,10 +109,10 @@ function wardValue(value: number | AnalysisError, suffix = "") {
 
 //? defines a React component that can receive a ref from its parent
 const Map = forwardRef<MapHandle, Props>(function Map(
-  { onDraw, overlay, baseMap, onBaseMapChange, layers, layersLoading },
+  { onDraw, overlay, baseMap, onBaseMapChange, layers, layersLoading, suspendAnalysisLayers },
   ref,
 ) {
-    const { menuOpen, setMenuOpen, toggleMenu, dmgAssessmentOpen, setDmgAssessmentOpen, toggleDmgAssessment } = useMenu(); 
+    const { dmgAssessmentOpen, setDmgAssessmentOpen } = useMenu(); 
 
   const mapElement = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -238,7 +239,7 @@ const Map = forwardRef<MapHandle, Props>(function Map(
       const layer = (event as L.DrawEvents.Created).layer;
       onDraw(extractGeometry((layer as L.Polygon).toGeoJSON()));
         // Open damage assessment panel
-  setDmgAssessmentOpen(true);
+  setDmgAssessmentOpen(true); 
     });
 
     //!   preparing the page for the browser’s print dialog
@@ -345,7 +346,6 @@ const Map = forwardRef<MapHandle, Props>(function Map(
     };
   }, [overlay]);
 
-  //? All footprints are one multi-polygon, so the map draws a single shape instead of thousands of layers.
   const footprints =
     layers && !("error" in layers.buildings)
       ? layers.buildings.footprints
@@ -353,30 +353,38 @@ const Map = forwardRef<MapHandle, Props>(function Map(
   useEffect(() => {
     const map = mapRef.current;
     const renderer = buildingRenderer.current;
-    if (!map || !renderer || !showBuildings || !footprints?.coordinates.length)
+    if (!map || !renderer || !showBuildings || suspendAnalysisLayers || !footprints?.coordinates.length)
       return;
-    const layer = L.polygon(
-      L.GeoJSON.coordsToLatLngs(footprints.coordinates, 2),
-      {
+    const polygons = footprints.coordinates;
+    const group = L.layerGroup().addTo(map);
+    let index = 0;
+    let frame = 0;
+    const renderChunk = () => {
+      const end = Math.min(index + 200, polygons.length);
+      L.polygon(L.GeoJSON.coordsToLatLngs(polygons.slice(index, end), 2), {
         renderer,
         interactive: false,
         color: "#a61e4d",
         weight: 0.5,
         fillColor: "yellow",
         fillOpacity: 0.65,
-      },
-    ).addTo(map);
-    return () => {
-      layer.remove();
+      }).addTo(group);
+      index = end;
+      if (index < polygons.length) frame = requestAnimationFrame(renderChunk);
     };
-  }, [footprints, showBuildings]);
+    frame = requestAnimationFrame(renderChunk);
+    return () => {
+      cancelAnimationFrame(frame);
+      group.remove();
+    };
+  }, [footprints, showBuildings, suspendAnalysisLayers]);
 
   const wardBoundaries =
     layers && !("error" in layers.wards) ? layers.wards.boundaries : null;
   useEffect(() => {
     const map = mapRef.current;
     const renderer = wardRenderer.current;
-    if (!map || !renderer || !showWards || !wardBoundaries?.features.length)
+    if (!map || !renderer || !showWards || suspendAnalysisLayers || !wardBoundaries?.features.length)
       return;
     const outlines = L.GeoJSON.coordsToLatLngs(
       wardBoundaries.features.flatMap((ward) => ward.geometry.coordinates),
@@ -401,11 +409,11 @@ const Map = forwardRef<MapHandle, Props>(function Map(
     return () => {
       group.remove();
     };
-  }, [wardBoundaries, showWards]);
+  }, [wardBoundaries, showWards, suspendAnalysisLayers]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !showWards || !wardBoundaries?.features.length) return;
+    if (!map || !showWards || suspendAnalysisLayers || !wardBoundaries?.features.length) return;
     const wards = wardBoundaries.features.map((feature) => ({
       feature,
       bounds: L.geoJSON(feature).getBounds(),
@@ -455,7 +463,7 @@ const Map = forwardRef<MapHandle, Props>(function Map(
       hide();
       popup.off("remove", clearDetails);
     };
-  }, [wardBoundaries, showWards]);
+  }, [wardBoundaries, showWards, suspendAnalysisLayers]);
 
   const bufferPreview = riverBuffer.preview;
   useEffect(() => {

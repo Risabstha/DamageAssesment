@@ -3,94 +3,10 @@ import { Download, Map } from "lucide-react";
 import Button from "../common/Button";
 import InputField from "../common/InputField";
 import type { Geometry } from "../../types/watershed";
+import { downloadBoundaries } from "../../utils/watershed/boundaryDownload";
+import type { DownloadFormat } from "../../utils/watershed/boundaryDownload";
 
 type Selection = { geometry: Geometry; label: string };
-type DownloadFormat = "geojson" | "kml" | "shapefile";
-type BoundaryFeatureCollection = GeoJSON.FeatureCollection<
-  Geometry,
-  { name: string }
->;
-
-function createBoundaryGeoJson(
-  selections: Selection[],
-): BoundaryFeatureCollection {
-  return {
-    type: "FeatureCollection",
-    features: selections.map(({ geometry, label }) => ({
-      type: "Feature",
-      geometry,
-      properties: { name: label },
-    })),
-  };
-}
-
-function createShapefileGeoJson(
-  geoJson: BoundaryFeatureCollection,
-): GeoJSON.FeatureCollection<GeoJSON.MultiPolygon, { name: string }> {
-  return {
-    type: "FeatureCollection",
-    features: geoJson.features.map((feature) => ({
-      type: "Feature",
-      geometry:
-        feature.geometry.type === "Polygon"
-          ? {
-              type: "MultiPolygon",
-              coordinates: [feature.geometry.coordinates],
-            }
-          : feature.geometry,
-      properties: feature.properties,
-    })),
-  };
-}
-
-function escapeXml(value: string) {
-  return value.replace(/[<>&'"]/g, (character) => {
-    const entities: Record<string, string> = {
-      "<": "&lt;",
-      ">": "&gt;",
-      "&": "&amp;",
-      "'": "&apos;",
-      '"': "&quot;",
-    };
-    return entities[character];
-  });
-}
-
-function ringToKmlCoordinates(ring: GeoJSON.Position[]) {
-  return ring.map((position) => position.slice(0, 3).join(",")).join(" ");
-}
-
-function polygonToKml(rings: GeoJSON.Position[][]) {
-  const [outerRing, ...innerRings] = rings;
-  const innerBoundaries = innerRings
-    .map(
-      (ring) =>
-        `<innerBoundaryIs><LinearRing><coordinates>${ringToKmlCoordinates(ring)}</coordinates></LinearRing></innerBoundaryIs>`,
-    )
-    .join("");
-
-  return `<Polygon><outerBoundaryIs><LinearRing><coordinates>${ringToKmlCoordinates(outerRing)}</coordinates></LinearRing></outerBoundaryIs>${innerBoundaries}</Polygon>`;
-}
-
-function createKml(geoJson: BoundaryFeatureCollection) {
-  const placemarks = geoJson.features
-    .map(({ geometry, properties }) => {
-      const polygons =
-        geometry.type === "Polygon"
-          ? [geometry.coordinates]
-          : geometry.coordinates;
-      const polygonElements = polygons.map(polygonToKml).join("");
-      const geometryElement =
-        geometry.type === "Polygon"
-          ? polygonElements
-          : `<MultiGeometry>${polygonElements}</MultiGeometry>`;
-
-      return `<Placemark><name>${escapeXml(properties.name)}</name>${geometryElement}</Placemark>`;
-    })
-    .join("");
-
-  return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>${placemarks}</Document></kml>`;
-}
 
 type Props = {
   selections: Selection[];
@@ -122,46 +38,11 @@ export default function BoundaryControls({
   const nameLength = name.trim().length;
   const invalidName = nameLength > 0 && (nameLength < 4 || nameLength > 48);
 
-  function downloadFile(blob: Blob, filename: string) {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-  }
-
   async function downloadSelectedPolygons() {
     setDownloadError("");
 
     try {
-      const geoJson = createBoundaryGeoJson(selections);
-      if (downloadFormat === "geojson") {
-        downloadFile(
-          new Blob([JSON.stringify(geoJson, null, 2)], {
-            type: "application/geo+json",
-          }),
-          "boundary.geojson",
-        );
-      } else if (downloadFormat === "kml") {
-        downloadFile(
-          new Blob([createKml(geoJson)], {
-            type: "application/vnd.google-earth.kml+xml",
-          }),
-          "boundary.kml",
-        );
-      } else {
-        const { zip } = await import("@mapbox/shp-write");
-        const shapefile = await zip<"blob">(createShapefileGeoJson(geoJson), {
-          filename: "boundary",
-          outputType: "blob",
-          compression: "STORE",
-          types: { polygon: "boundary" },
-        });
-        downloadFile(shapefile, "boundary.zip");
-      }
+      await downloadBoundaries(selections, downloadFormat, "boundary");
     } catch (error) {
       setDownloadError(
         error instanceof Error

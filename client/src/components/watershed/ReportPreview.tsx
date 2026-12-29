@@ -195,6 +195,11 @@ export default function ReportPreview({
       aria-modal="true"
       aria-labelledby="report-preview-title"
       tabIndex={-1}
+      onClick={(event) => {
+        if (event.target instanceof Element && !event.target.closest("article, button, a")) {
+          onClose();
+        }
+      }}
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose();
         if (event.key !== "Tab") return;
@@ -222,14 +227,14 @@ export default function ReportPreview({
       <div className="mx-auto max-w-[186mm]">
         <div className="mb-3 flex justify-end gap-2 print:hidden">
           <Button variant="secondary" size="small" onClick={onClose}>
-            Close preview
+            Close
           </Button>
           <Button
             size="small"
             disabled={mapLoading || printChecking}
             onClick={onPrint}
           >
-            Print / save PDF
+            {printChecking ? "Checking..." : "Save PDF"}
           </Button>
         </div>
         {printError && (

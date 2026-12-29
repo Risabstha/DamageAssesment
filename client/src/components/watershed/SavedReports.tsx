@@ -116,19 +116,19 @@ export default function SavedReports({
                       }}
                     >
                       <div className="flex items-center gap-2">
-                        <input
-                          ref={editInput}
-                          aria-label={`Report name for ${report.name}`}
-                          aria-invalid={Boolean(renameError)}
-                          aria-describedby={renameError ? renameErrorId : undefined}
-                          value={draftName}
-                          onChange={(event) => {
-                            setDraftName(event.target.value);
-                            setRenameError("");
-                          }}
-                          disabled={busy}
-                          className="min-w-0 flex-1 rounded-md border border-[#cbd5cc] px-2 py-1.5 text-sm text-[#183c40] focus:border-[#12776f] focus:outline-none focus:ring-2 focus:ring-[#12776f]/20 disabled:opacity-50"
-                        />
+                      <input
+                        ref={editInput}
+                        aria-label={`Report name for ${report.name}`}
+                        aria-invalid={Boolean(renameError)}
+                        aria-describedby={renameError ? renameErrorId : undefined}
+                        value={draftName}
+                        onChange={(event) => {
+                          setDraftName(event.target.value);
+                          setRenameError("");
+                        }}
+                        disabled={busy}
+                        className="min-w-0 flex-1 rounded-md border border-[#cbd5cc] px-2 py-1.5 text-sm text-[#183c40] focus:border-[#12776f] focus:outline-none focus:ring-2 focus:ring-[#12776f]/20 disabled:opacity-50"
+                      />
                       {/* <button
                         type="submit"
                         aria-label="Save report name"
@@ -138,11 +138,11 @@ export default function SavedReports({
                       >
                         <Check size={18} aria-hidden="true" />
                       </button> */}
-                        <RenameActions
-                          name={report.name}
-                          disabled={busy}
-                          onCancel={cancelRename}
-                        />
+                      <RenameActions
+                        name={report.name}
+                        disabled={busy}
+                        onCancel={cancelRename}
+                      />
                       {/* <button
                         type="button"
                         aria-label="Cancel renaming"

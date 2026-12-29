@@ -67,6 +67,50 @@ const SideNavBar: React.FC = () => {
       ),
       path: "/admin/analysis-results",
     },
+
+    {
+      name: "Flood Extent",
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="lucide lucide-big-wave preview-icon"
+        >
+          <path d="M2 14c.6.5 1.2 1 2.5 1 .633 0 1.106-.128 1.5-.32" />
+          <path d="M2 20c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1" />
+          <path d="M2 7.383C4.583 5.313 6.397 3 10 3c1.984 0 3.63 1.083 3.946 2.504.06.27-.17.496-.446.496a1 1 0 1 0 0 9c3 0 3-2 6-2 1.3 0 1.9.5 2.5 1" />
+        </svg>
+      ),
+      path: "/admin/flood-extent",
+    },
+    {
+      name: "Stations",
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="lucide lucide-map-pin preview-icon"
+        >
+          <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
+          <circle cx="12" cy="10" r="3" />
+        </svg>
+      ),
+      path: "/admin/dhm-stations",
+    },
     {
       name: "Users",
       icon: (
@@ -363,7 +407,9 @@ const SideNavBar: React.FC = () => {
       <div className="lg:hidden fixed top-3 right-3 z-50">
         <button
           type="button"
-          aria-label={isMobileOpen ? "Close admin navigation" : "Open admin navigation"}
+          aria-label={
+            isMobileOpen ? "Close admin navigation" : "Open admin navigation"
+          }
           aria-expanded={isMobileOpen}
           aria-controls="admin-mobile-navigation"
           onClick={() => setIsMobileOpen(!isMobileOpen)}

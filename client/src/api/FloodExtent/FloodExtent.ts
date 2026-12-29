@@ -21,6 +21,8 @@ export type FloodResult = {
   files: { geojson: string; maskTif: string; shapefile: string; preview: string };
 };
 
+export type FloodFileKind = keyof FloodResult["files"];
+
 export type FloodHistoryItem = {
   id: string;
   name: string;
@@ -42,6 +44,49 @@ export type FloodReport = FloodHistoryItem & {
   results: unknown;
   inputs: { mode: "bands" | "stack"; firstBand: number; secondBand: number; hasAoi: boolean } | null;
 };
+
+export type AdminFloodReport = FloodHistoryItem & {
+  user_username: string | null;
+  user_email: string | null;
+  results: unknown;
+};
+
+export type AdminFloodReportPage = {
+  reports: AdminFloodReport[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
+export type AdminFloodReportDetail = AdminFloodReport & {
+  geometry: unknown;
+  results: unknown;
+};
+
+export async function listAdminReports(page: number, limit: number, email: string | null, signal?: AbortSignal) {
+  const path = email ? `by-email/${page}/${limit}` : `${page}/${limit}`;
+  return (await api.get<AdminFloodReportPage>(`/flood-extent/admin/reports/${path}`, {
+    params: email ? { email } : undefined,
+    signal,
+  })).data;
+}
+
+export async function getAdminReportDetail(id: string, signal?: AbortSignal) {
+  return (await api.get<AdminFloodReportDetail>(`/flood-extent/admin/report/${encodeURIComponent(id)}`, { signal })).data;
+}
+
+export async function renameAdminReport(id: string, name: string) {
+  return (await api.put<{ success: boolean; name: string }>(
+    `/flood-extent/admin/report/${encodeURIComponent(id)}/rename`, { name },
+  )).data;
+}
+
+export async function deleteAdminReports(ids: string[]) {
+  return (await api.delete<{ success: boolean; deleted: number }>(
+    "/flood-extent/admin/reports/many", { data: { ids } },
+  )).data;
+}
 
 export function isFloodResult(value: unknown): value is FloodResult {
   if (!value || typeof value !== "object" || !("files" in value) ||
@@ -88,9 +133,9 @@ export async function deleteReport(jobId: string) {
   return (await api.delete<{ success: boolean }>(`/flood-extent/report/${jobId}`)).data;
 }
 
-export async function getResultFile(path: string) {
+export async function getResultFile(path: string, signal?: AbortSignal) {
   if (!path.startsWith("/api/flood-extent/results/")) {
     throw new Error("Invalid flood result path.");
   }
-  return (await api.get<Blob>(path.slice(4), { responseType: "blob" })).data;
+  return (await api.get<Blob>(path.slice(4), { responseType: "blob", signal })).data;
 }

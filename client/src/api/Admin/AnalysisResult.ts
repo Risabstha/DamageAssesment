@@ -7,6 +7,7 @@ export interface AdminReport {
   user_email: string | null;
   name: string;
   area_km2: number;
+  geometry?: unknown;
   created_at: string;
   updated_at: string;
 }

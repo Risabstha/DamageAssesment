@@ -413,7 +413,7 @@ export default function WatershedPage() {
       setLayersLoading(true);
       try {
         const reportLayers = await watershedApi.getReportLayers(id);
-
+        console.log(reportLayers)
         if (layersRequest.current !== request) return;
 
         setLayers(reportLayers);
@@ -610,7 +610,7 @@ export default function WatershedPage() {
             />
           </>}
         >
-          <Map
+          <Map 
             ref={mapRef} //* polygon geometry is displayed and controlled through this ref
             onDraw={onDraw}
             overlay={results?.lulc_overlay ?? null}
@@ -618,6 +618,7 @@ export default function WatershedPage() {
             onBaseMapChange={setBaseMap}
             layers={layers}
             layersLoading={layersLoading}
+            suspendAnalysisLayers={previewOpen || previewChecking || previewAuthOpen}       //* temporarily hides/suspends interactive analysis layers while preview is being checked or displayed.
           />
         </WatershedLayout>
       </div>

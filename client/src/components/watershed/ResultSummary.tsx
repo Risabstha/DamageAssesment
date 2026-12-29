@@ -124,7 +124,8 @@ export default function ResultSummary({
   preview = false,
 }: Props) {
   return (
-    <section className="px-5 pt-3 pb-5 [&_h2]:mb-3 [&_h2]:text-xs [&_h2]:font-bold [&_h2]:tracking-[0.08em] [&_h2]:text-[#60777b] [&_h2]:uppercase">
+    <section 
+     className="px-5 pt-3 pb-5 [&_h2]:mb-3 [&_h2]:text-xs [&_h2]:font-bold [&_h2]:tracking-[0.08em] [&_h2]:text-[#60777b] [&_h2]:uppercase">
       <div className="flex items-center justify-between gap-3 ">
         <h3
           id="flood-result-heading"
@@ -276,44 +277,6 @@ export default function ResultSummary({
         </p>
       )}
 
-      <h2 className="mt-[22px] border-t pt-7 border-[#e5edef]">
-        Buildings by type
-      </h2>
-      {"error" in results.buildings ? (
-        <p className="mt-2 mb-3 rounded-[6px] bg-[#fff1ef] p-[10px] text-[.87rem] leading-[1.5] text-[#a33432] [overflow-wrap:anywhere]">
-          {results.buildings.error}
-        </p>
-      ) : (
-        <div className="mt-4 overflow-hidden rounded-xl border mb-7 border-[#dce5e8] bg-white shadow-sm print:overflow-visible">
-          <table className="w-full border-collapse text-left text-[.8rem]">
-            <thead className="bg-[#f7fafb] text-[.68rem] font-semibold tracking-[.12em] text-[#71858b] uppercase">
-              <tr>
-                <th scope="col" className="px-4 py-3">
-                  Building type
-                </th>
-                <th scope="col" className="px-4 py-3 text-right">
-                  Count
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#e5edef]">
-              {results.buildings.by_type.map((item) => (
-                <tr key={item.type}>
-                  <th
-                    scope="row"
-                    className="px-4 py-3 text-left font-medium text-[#263b40] [overflow-wrap:anywhere]"
-                  >
-                    {item.type}
-                  </th>
-                  <td className="px-4 py-3 text-right font-semibold text-[#263b40]">
-                    {item.count.toLocaleString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
       <h2 className="mt-[22px] border-t pt-7 border-[#e5edef]">
         Administrative units
       </h2>

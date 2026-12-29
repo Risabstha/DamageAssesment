@@ -17,6 +17,8 @@ import VerifyEmailPage from "../pages/User/VerifyEmailPage";
 import { ProtectAdminRoute } from "../protectRoutes/ProtectAdminRoute";
 import AdminLayout from "../layouts/Admin/AdminLayout";
 import BackToTop from "../utils/BackToTop";
+import MainFloodExtent from "../pages/Admin/Main/MainFloodExtent";
+import MainStations from "../pages/Admin/Main/MainStations";
 
 const MainDashboard = React.lazy(() => import("../pages/Admin/Main/MainDashboard"));
 const MainUser = React.lazy(() => import("../pages/Admin/Main/MainUser"));
@@ -79,6 +81,8 @@ const router = createBrowserRouter([
             { path: "/admin/dashboard", element: <MainDashboard /> },
             { path: "/admin/users", element: <MainUser /> },
             { path: "/admin/analysis-results", element: <MainAnalysisResult /> },
+            { path: "/admin/flood-extent", element: <MainFloodExtent /> },
+            { path: "/admin/dhm-stations", element: <MainStations /> }
           ],
         },
       ],

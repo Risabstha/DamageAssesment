@@ -25,7 +25,7 @@ The Damage Assessment panel starts on **Analysis** for boundary selection and ne
 
 Use **Clear** in Result to close the result, remove its analysis overlays and return to History. When viewing a saved report, this also removes its boundary from the map and selection. Clearing a new analysis preserves its selected boundaries; the report name and saved reports are preserved in both cases.
 
-Use **Preview / print** on the results; if signed out, a sign-in dialog opens and the preview appears after successful login. The session is checked when opening the preview and again before printing or saving as PDF. Anonymous users can still analyze, but the normal page is hidden when printed. Its land-cover overlay and boundary are shown together on the selected base map, fitted with approximately 1rem padding. The preview includes all wards. Map tiles require an internet connection.
+Use **Preview / print** on the results; if signed out, a sign-in dialog opens and the preview appears after successful login. Close the preview with its button, Escape, or a click outside the report. The session is checked when opening the preview and again before printing or saving as PDF. Anonymous users can still analyze, but the normal page is hidden when printed. Its land-cover overlay and boundary are shown together on the selected base map, fitted with approximately 1rem padding. The preview includes all wards. Map tiles require an internet connection.
 
 The map's **Map layers** panel offers **OpenStreetMap** (the default) and **Satellite** (Esri World Imagery) base maps. Switching base maps preserves the selected boundary, land-cover overlay, rivers, and hydrology stations. Both base maps require an internet connection.
 
@@ -41,7 +41,7 @@ OSM's public tile service is best-effort, with no SLA; use a suitable alternativ
 
 River streams are off by default and load only when **River Stream** is checked (at zoom level 5 or higher). Panning or zooming refreshes streams only while enabled. Unchecking the layer cancels pending loading and hides the streams.
 
-After an analysis, **Building footprints** and **Ward boundaries** toggles appear in the panel; both are shown by default. Click a ward to see its area, buildings and population within the selected boundary. Close its popup with the **×** button. Buildings and population cells touching multiple wards can count in each; the ward areas in the results list describe whole wards. Opening a saved report reloads these layers from the server, showing a loading message meanwhile. Above 30,000 buildings or 300 wards, the layer is not drawn and the panel asks for a smaller area; a failed layer or statistic shows its error. Clearing or changing the boundary removes them. They are not included in printed reports.
+After an analysis, **Building footprints** and **Ward boundaries** toggles appear in the panel; both are shown by default. Click a ward to see its area, buildings and population within the selected boundary. Close its popup with the **×** button. Buildings and population cells touching multiple wards can count in each; the ward areas in the results list describe whole wards. Opening a saved report reloads these layers from the server, showing a loading message meanwhile. Buildings render progressively to keep the page responsive. These interactive layers are temporarily hidden while the report preview opens or is displayed and return when it closes. Above 30,000 buildings or 300 wards, the layer is not drawn and the panel asks for a smaller area; a failed layer or statistic shows its error. Clearing or changing the boundary removes them. They are not included in printed reports.
 Click streams to select multiple rivers; click a selected stream again or remove it from the panel to deselect it. The selection persists while panning and is cleared when the river layer is turned off. Move the distance slider or enter a whole-number distance from 10 to 1,000 metres to preview a combined buffer for all selected streams, then select **Use as boundary** to apply it. Changing the selection updates the preview at the same distance. The close button clears the selection.
 
 ## Client structure
@@ -56,7 +56,7 @@ Station tooltip and popup content is defined in `src/components/HydrologyStation
 
 Station details appear in a tooltip on hover and in a closable popup on click. Hover tooltips remain available while a popup is open and appear above it.
 
-Station data is loaded from `/api/station/hydrology-stations`; reports, polygon analysis and river buffers continue using `/api/watershed`.
+Station data arrives through an SSE connection to `/api/station/hydrology-stations/stream`, with an immediate snapshot and updates after the server refreshes DHM data. There is no client polling. A lost connection shows a warning and reconnects automatically; **Retry stations** reconnects immediately. The connection closes when the map is removed. Reports, polygon analysis and river buffers continue using `/api/watershed`.
 
 The API client uses the existing session cookie and request-verification header; it does not use the token authentication from the reference project.
 
@@ -80,13 +80,17 @@ Click the account name in the right navigation to open account options. Select t
 
 On the admin users page, filter by one role or verification status at a time. Searching by email resets the filter to all users. Superadmins can manually verify an unverified user after confirming; this invalidates outstanding verification links.
 
+On the admin hydrology stations page, administrators can browse paginated stations, search by exact ID or partial name, add a station by DHM ID, edit its metadata and river-bed elevation, or activate and deactivate it. Select stations across pages and searches to delete them together. Deletion requires confirmation and permanently removes database records and CSV rows. The river-bed elevation is separate from the live DHM observation.
+
 Click your account information in the admin sidebar (expanded or collapsed) to open account settings. **Update profile** is selected by default and changes your username; **Change password** requires the current password and matching new passwords. Successful profile updates immediately update the sidebar. Password changes revoke all account sessions and return you to admin sign-in. Server validation and rate-limit errors appear in the popup and as notifications.
 
 Dashboard, users and analysis results share a protected admin layout. Its sidebar stays mounted as the outlet changes, so `/api/user/me/admin` loads when entering the admin area or reloading, not on each internal route change. Sidebar collapse state changes do not recreate the router.
 
 Successful user edits and verification update the table and email-search result locally. Users that no longer match the active filter are removed and counts adjusted; leaving an empty or out-of-range page navigates back. Single and bulk deletion refetch the current filtered page, falling back to the last valid page when needed, without reloading the browser. Deleting the searched user clears the search; deleting your own account still signs you out.
 
-The admin analysis-results page lists reports and supports paginated exact owner-email search. Open a report to see its saved analysis and boundary map. Superadmins can rename reports and delete selected reports across pages; ordinary admins have read-only access and cannot see superadmin-owned reports.
+The admin analysis-results page lists reports and supports paginated exact owner-email search. Download each available report geometry as GeoJSON, KML, or a zipped shapefile. Open a report to see its saved analysis and boundary map, then use **Print / save PDF** after the map loads; access is checked again before printing. Close the preview using the button or by clicking outside it. Superadmins can rename reports and delete selected reports across pages; ordinary admins have read-only access and cannot see superadmin-owned reports.
+
+The admin flood-extent page lists flood reports, supports exact owner-email search, and shows each visible report's preview and saved flood statistics. Admins can download available GeoJSON, shapefile ZIP, KML (converted from GeoJSON), and preview PNG outputs. Superadmins can rename reports or delete selected reports across pages; deletion also removes their saved files. Regular admins have read-only access and cannot see superadmin-owned reports.
 
 Successful renames update the current table locally without refetching the list. After deletion, the client refetches the current page to backfill rows and update counts without reloading the browser. If that page is now beyond the last page, the client fetches the last valid page instead.
 

@@ -1,5 +1,6 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
+import { createPortal } from "react-dom";
 import { isCancel } from "axios";
 import {
   ChevronLeft,
@@ -8,6 +9,7 @@ import {
   Eye,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { NavCollapse } from "../../../App";
@@ -28,11 +30,61 @@ import PopupModal from "../../../components/common/PopupModal";
 import { ReportMap } from "../../../components/watershed/ReportPreview";
 import ResultSummary from "../../../components/watershed/ResultSummary";
 import { useAdmin } from "../../../utils/AdminContext";
+import { extractGeometry } from "../../../utils/geometry";
+import { downloadBoundaries } from "../../../utils/watershed/boundaryDownload";
+import type { DownloadFormat } from "../../../utils/watershed/boundaryDownload";
 
 function showUnexpectedError(error: unknown, fallback: string) {
   if (!isCancel(error) && !(error instanceof ApiError)) {
     toast.error(errorMessage(error, fallback));
   }
+}
+
+function GeometryDownload({ report }: { report: AdminReport }) {
+  const [format, setFormat] = useState<DownloadFormat>("geojson");
+  const [downloading, setDownloading] = useState(false);
+
+  if (report.geometry == null) return <>N/A</>;
+
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const geometry = extractGeometry(report.geometry);
+      await downloadBoundaries([{ geometry, label: report.name }], format, `report-${report.id}`);
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not download report geometry."));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center justify-center gap-2">
+      <select
+        aria-label={`Geometry format for ${report.name}`}
+        value={format}
+        disabled={downloading}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value === "geojson" || value === "kml" || value === "shapefile") setFormat(value);
+        }}
+        className="rounded border border-gray-600 bg-gray-800 p-1"
+      >
+        <option value="geojson">GeoJSON</option>
+        <option value="shapefile">Shp.</option>
+        <option value="kml">KML</option>
+      </select>
+      <button
+        type="button"
+        aria-label={`Download geometry for ${report.name}`}
+        disabled={downloading}
+        onClick={() => void download()}
+        className="rounded bg-gray-700 px-3 py-1 text-white hover:bg-gray-600 disabled:opacity-50"
+      >
+        {downloading ? "Preparing..." : "Download"}
+      </button>
+    </div>
+  );
 }
 
 export default function AnalysisResult() {
@@ -74,6 +126,9 @@ export default function AnalysisResult() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AdminReportDetail | null>(null); //* details of the report being viewed
   const [mapLoading, setMapLoading] = useState(false);
+  const [printChecking, setPrintChecking] = useState(false);
+  const [printError, setPrintError] = useState("");
+  const printRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -87,6 +142,7 @@ export default function AnalysisResult() {
           email,
           controller.signal,
         );
+        console.log(result)
         if (!controller.signal.aborted) {
           if (page > Math.max(1, result.totalPages)) {
             setPage(Math.max(1, result.totalPages));
@@ -126,8 +182,32 @@ export default function AnalysisResult() {
       }
     };
     void load();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      printRequest.current?.abort();
+    };
   }, [detailId]);
+
+  const printReport = async () => {
+    if (!detailId || printRequest.current || mapLoading) return;
+    const controller = new AbortController();
+    printRequest.current = controller;
+    setPrintChecking(true);
+    setPrintError("");
+    try {
+      await getReportDetail(detailId, controller.signal);
+      if (!controller.signal.aborted) window.print();
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setPrintError(errorMessage(error, "Could not verify access to this report."));
+      }
+    } finally {
+      if (printRequest.current === controller) {
+        printRequest.current = null;
+        setPrintChecking(false);
+      }
+    }
+  };
 
   const handleSearch = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -237,7 +317,7 @@ export default function AnalysisResult() {
     <div
       className={`p-4 md:p-6 lg:p-8 transition-all duration-300 ${isCollapsed ? "lg:ml-20" : "lg:ml-64"}`}
     >
-      <header className="mb-8 compact:pr-12">
+      <header className="mb-8 [@media_screen_and_(max-width:700px)]:pr-12">
         {/* <h1 className="mb-6 text-2xl font-bold text-[#D3C5F6] lg:text-4xl">
           Damage Assesment
         </h1> */}
@@ -246,60 +326,28 @@ export default function AnalysisResult() {
         </h1>
       </header>
 
-<form
-  className="mb-10 flex w-full justify-end gap-2"
-  onSubmit={handleSearch}
->
-  <label className="relative w-full max-w-md">
-    <span className="sr-only">Search by email</span>
-
-    <input
-      type="email"
-      placeholder="Search by email..."
-      value={search}
-      onChange={(event) => setSearch(event.target.value)}
-      className="w-full rounded-lg bg-gray-700 py-2 pl-3 pr-12 text-white placeholder:text-gray-300 border border-transparent transition-all focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
-    />
-
-    <button
-      type="submit"
-      disabled={saving}
-      aria-label="Search"
-      className="absolute right-0 top-1/2 -translate-y-1/2 rounded-r-lg bg-gray-500/50 hover:bg-gray-400/50 py-2.5 px-4 text-white disabled:opacity-50"
-    >
-      <Search size={20} />
-    </button>
-  </label>
-
-        {email !== null && (
-          <button
-            title="Clear search"
-            type="button"
-            disabled={saving}
-            onClick={() => {
-              setSearch("");
-              setEmail(null);
-              setPage(1);
-            }}
-            className="rounded-lg bg-gray-700 hover:bg-gray-400/50 px-2 py-2 text-white"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="lucide lucide-x preview-icon"
-            >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
+      <form onSubmit={handleSearch} className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        <div className="flex w-full max-w-md">
+          <div className="relative min-w-0 flex-1">
+            <label htmlFor="analysis-search" className="sr-only">Search by email</label>
+            <input id="analysis-search" type="email" placeholder="Search by email..." value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="w-full rounded-l-xs border border-gray-600 bg-gray-800 py-2 pl-3 pr-12 text-white focus:border-blue-500 focus:outline-none" />
+            {(email !== null || search) && (
+              <button type="button" aria-label="Clear search" disabled={saving} onClick={() => {
+                setSearch("");
+                setEmail(null);
+                setPage(1);
+              }} className="absolute right-0 top-0 h-full rounded-full px-3 text-white hover:bg-gray-700 disabled:opacity-50">
+                <X size={20} />
+              </button>
+            )}
+          </div>
+          <button type="submit" disabled={saving} aria-label="Search"
+            className="rounded-r-full border border-gray-600 bg-gray-800 px-3 text-white hover:bg-gray-700 disabled:opacity-50">
+            <Search size={20} />
           </button>
-        )}
+        </div>
       </form>
 
       {email !== null && (
@@ -363,6 +411,7 @@ export default function AnalysisResult() {
                   "Username",
                   "Email",
                   "Area (km²)",
+                  "Geometry",
                   "Created",
                   "Updated",
                   "Actions",        //* every admin can use view/preview action of result
@@ -404,17 +453,20 @@ export default function AnalysisResult() {
                   <td className="border border-gray-500 px-4 py-3 text-center">
                     {(page - 1) * pageSize + index + 1}
                   </td>
-                  <td className="break-all border border-gray-500 px-4 py-3 ">
+                  <td className="break-all border border-gray-500 min-w-[10rem] px-4 py-3 ">
                     {report.name}
                   </td>
-                  <td className="break-all border border-gray-500 px-4 py-3 ">
+                  <td className="break-all border border-gray-500 min-w-[10rem] px-4 py-3 ">
                     {report.user_username ?? "Unowned"}
                   </td>
-                  <td className="break-all border border-gray-500 px-4 py-3 ">
+                  <td className="break-all border min-w-[13rem] border-gray-500 px-4 py-3 ">
                     {report.user_email ?? "Unowned"}
                   </td>
                   <td className="border border-gray-500 px-4 py-3 text-center">
                     {report.area_km2.toLocaleString()}
+                  </td>
+                  <td className="border border-gray-500 px-4 py-3 text-center">
+                    <GeometryDownload report={report} />
                   </td>
                   <td className="whitespace-nowrap border border-gray-500 px-4 py-3 text-center">
                     {report.created_at}
@@ -427,7 +479,11 @@ export default function AnalysisResult() {
                       type="button"
                       aria-label={`View ${report.name}`}
                       title="View report"
-                      onClick={() => setDetailId(report.id)} //* Triggers useEffect with detailId dependencies to load the report details of report.id
+                      onClick={() => {
+                        setMapLoading(true);
+                        setPrintError("");
+                        setDetailId(report.id);
+                      }}
                       className="rounded p-2 hover:bg-gray-700"
                     >
                       <Eye size={16} />
@@ -585,26 +641,42 @@ export default function AnalysisResult() {
         </PopupModal>
       )}
 
-      {detailId && (
-        <div className="fixed inset-0 z-[2000] overflow-y-auto bg-black/70 p-4">
+      {detailId && createPortal(
+        <div
+          className="admin-report-preview fixed inset-0 z-[2000] overflow-y-auto backdrop-blur-xs bg-black/70 p-4 print:static print:overflow-visible print:bg-white print:p-0 print:backdrop-blur-none"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setDetailId(null);
+          }}
+        >
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="report-details-title"
-            className="mx-auto max-w-4xl rounded-lg bg-white p-6 text-[#172e3b] shadow-xl"
+            className="mx-auto max-w-4xl rounded-lg bg-white p-6 text-[#172e3b] shadow-xl print:p-0 print:shadow-none print:[print-color-adjust:exact] print:[&_button]:hidden"
           >
             <div className="flex items-center justify-between gap-4">
               <h2 id="report-details-title" className="text-xl font-semibold">
                 {detail?.id === detailId ? detail.name : "Report details"}
               </h2>
-              <button
-                type="button"
-                onClick={() => setDetailId(null)}
-                className="rounded bg-gray-700 px-4 py-2 text-white"
-              >
-                Close
-              </button>
+              <div className="flex gap-2 print:hidden">
+                <button
+                  type="button"
+                  disabled={detail?.id !== detailId || mapLoading || printChecking}
+                  onClick={() => void printReport()}
+                  className="rounded bg-[#12776f] hover:bg-[#0f5e55] px-4 py-2 text-white disabled:opacity-50"
+                >
+                  {printChecking ? "Checking..." : "Save PDF"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailId(null)}
+                  className="rounded bg-gray-700 px-4 py-2 text-white"
+                >
+                  Close
+                </button>
+              </div>
             </div>
+            {printError && <p role="alert" className="mt-3 text-red-700 print:hidden">{printError}</p>}
             {detailError ? (
               <p role="alert" className="mt-4 text-red-700">
                 {detailError}
@@ -618,7 +690,7 @@ export default function AnalysisResult() {
                 </p>
                 <h3 className="mt-6 font-semibold">Land-cover map</h3>
                 {mapLoading && (
-                  <p role="status" className="text-sm">
+                  <p role="status" className="text-sm print:hidden">
                     Loading report map...
                   </p>
                 )}
@@ -636,6 +708,7 @@ export default function AnalysisResult() {
                   busy={false}
                   onSave={() => {}}
                   onPreview={() => {}}
+                  onClick={() => {}}
                   preview
                 />
               </>
@@ -645,7 +718,8 @@ export default function AnalysisResult() {
               </p>
             )}
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

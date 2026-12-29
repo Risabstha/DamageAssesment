@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@media print {
+  body:has(> .admin-report-preview) #root {
+    display: none;
+  }
+}
+
 @custom-variant compact {
   @media screen and (max-width: 1023px),
          screen and (max-height: 500px) {

@@ -4,7 +4,7 @@ export type AnalysisError = { error: string }
 export type Results = {
   area_km2: number
   population: { total: number; cell_count: number } | AnalysisError
-  buildings: { total: number; by_type: { type: string; count: number }[] } | AnalysisError
+  buildings: { total: number } | AnalysisError
   wards: { ward_count: number; district_count: number; municipalities: string[]; wards: { district: string; municipality: string; ward_number: string | number; area_sqkm: number }[] } | AnalysisError
   lulc: { class_name: string; area_km2: number; percentage: number; color: string }[] | AnalysisError
   lulc_overlay: { image: string; bounds: [[number, number], [number, number]] } | AnalysisError | null

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { HydrologyStation } from "../../api/Station/HydrologyStationsApi";
 
 type Props = {
@@ -12,26 +13,26 @@ function formatCollectedDate(value: string) {
 
 export default function HydrologyStationDetails({ station, stale }: Props) {
 
-  //? fields is an array of label-value pairs representing the station details to display
+  //! Log station details whenever the station prop changes for debugging purposes.
+  useEffect(() => {
+    console.log(station);
+  }, [station]);
+  
   const fields: [string, string][] = [
     ["River", station.river_name ?? "Not provided"],
-    [
-      "Elevation",
-      station.elevation === null ? "Not provided" : `${station.elevation} m`,
-    ],
   ];
 
-  //? if value for elevation is not provided, include point value and observation time if available
-  if (station.elevation === null) {
+  if (station.elevation !== null) {
+    fields.push(["Elevation", `${station.elevation} m`]);
+  } else {
     fields.push([
-      "Point value",
+      "Point (depth)",
       station.point_value?.toString() ?? "Not available",
     ]);
-    if (station.point_observed_at)
-      fields.push(["Point time (DHM)", station.point_observed_at]);
   }
+  if (station.point_observed_at)
+    fields.push(["Observation time (DHM)", station.point_observed_at]);
 
-  //? if value is provided, include district, description, and last collected time, and observation time if available
   fields.push(
     ["District", station.district ?? "Not provided"],
     ["Description", station.description ?? "Not provided"],
