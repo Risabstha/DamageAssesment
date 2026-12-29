@@ -15,6 +15,7 @@ import type { AnalyzeFloodDto, FloodIndex, FloodThresholdDto } from './dto/analy
 import { removeSmallFloodPatches } from './flood_extent.math.js';
 import { savePreview } from './flood_extent.preview.js';
 import { FloodExtentRepository } from './flood_extent.repository.js';
+import type { RoleName } from '../database/entities/role.entity.js';
 
 export interface UploadedFields {
   nir?: Express.Multer.File[];
@@ -40,6 +41,13 @@ const FLOOD_ABOVE: Record<FloodIndex, boolean> = {
   MNDWI: true,
   NDWI_GAO: false,
 };
+
+const ADMIN_RESULT_FILES = [
+  { key: 'geojson', name: 'extent.geojson' },
+  { key: 'maskTif', name: 'flood_mask.tif' },
+  { key: 'shapefile', name: 'flood_extent.zip' },
+  { key: 'preview', name: 'preview.png' },
+] as const;
 
 interface Grid {
   width: number;
@@ -278,15 +286,41 @@ export class FloodExtentService {
     }
   }
 
-  async serveResult(jobId: string, name: string, userId: number, revision?: string) {
+  async serveResult(jobId: string, name: string, userId: number, revision?: string, role?: RoleName) {
     if (!isUUID(jobId)) throw new NotFoundException('Result not found');
     if (revision && !isUUID(revision)) throw new NotFoundException('Result not found');
     if (!['preview.png', 'extent.geojson', 'flood_extent.zip', 'flood_mask.tif'].includes(name)) {
       throw new NotFoundException('Result not found');
     }
-    if (!await this.floodExtents.findByOwner(jobId, userId)) {
+    if (await this.floodExtents.findByOwner(jobId, userId)) {
+      return this.resultFile(jobId, name, revision);
+    }
+    if (role === 'admin' || role === 'superadmin') {
+      const output = ADMIN_RESULT_FILES.find(file => file.name === name);
+      if (output) {
+        const requestedPath = `/api/flood-extent/results/${jobId}/${revision ? `${revision}/` : ''}${name}`;
+        await this.assertAdminResultAccess(jobId, role, output.key, requestedPath);
+        return this.resultFile(jobId, name, revision);
+      }
+    }
+    throw new NotFoundException('Result not found');
+  }
+
+  private async assertAdminResultAccess(jobId: string, role: RoleName, kind: string, requestedPath: string) {
+    const report = await this.floodExtents.adminDetail(role, jobId);
+    if (!report || !report.results || typeof report.results !== 'object' ||
+        !('files' in report.results) || !report.results.files ||
+        typeof report.results.files !== 'object') {
       throw new NotFoundException('Result not found');
     }
+    const storedPath: unknown = Object.entries(report.results.files)
+      .find(([key]) => key === kind)?.[1];
+    if (storedPath !== requestedPath) {
+      throw new NotFoundException('Result not found');
+    }
+  }
+
+  private resultFile(jobId: string, name: string, revision?: string) {
     const file = path.join(this.uploadRoot, jobId, ...(revision ? [revision] : []), name);
     if (!fs.existsSync(file))
       throw new NotFoundException('Result not found');

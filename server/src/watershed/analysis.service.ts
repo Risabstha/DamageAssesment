@@ -15,6 +15,8 @@ const classes: Record<number, [string, string]> = {
 export const MAX_BUILDING_FOOTPRINTS = 30_000;
 export const MAX_WARD_BOUNDARIES = 300;
 export const MAX_BOUNDARIES = 3;
+//* Created from Nepal-building-footprint.parquet by `pnpm buildings:convert`.
+const BUILDINGS_FILE = 'buildings/Nepal-building-footprint.fgb';
 
 type PolygonCoordinates = number[][][];
 type AnalysisError = { error: string };
@@ -185,11 +187,7 @@ export class AnalysisService {
 
   // One pass yields the building statistics and the footprints. Without `summarize`, reading stops once the display limit is exceeded.
   private buildings(geom: Geometry, summarize: boolean) {
-    return this.withFeatures('buildings/osm_google_microsoft_buildings_NPL.fgb', geom, layer => {
-      const names = layer.fields.getNames();
-      const field = names.includes('type') ? 'type' : names.includes('building') ? 'building' : null;
-      if (!field) throw new Error('Buildings dataset must contain a type or building column.');
-      const counts = new Map<string, number>();
+    return this.withFeatures(BUILDINGS_FILE, geom, layer => {
       let footprints: PolygonCoordinates[] | null = [];
       let total = 0;
       for (const feature of layer.features) {
@@ -201,14 +199,9 @@ export class AnalysisService {
           if (!summarize) break;
         }
         footprints?.push(...polygons(geometry, 6));
-        if (!summarize) continue;
-        const value: unknown = feature.fields.get(field);
-        if (value != null && typeof value !== 'string') throw new Error('Invalid building classification');
-        const type = value ?? 'unclassified';
-        counts.set(type, (counts.get(type) ?? 0) + 1);
       }
       return {
-        summary: { total, by_type: [...counts].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count) },
+        summary: { total },
         layer: {
           limit: MAX_BUILDING_FOOTPRINTS, exceeded: !footprints,
           footprints: footprints && { type: 'MultiPolygon', coordinates: footprints },
@@ -257,7 +250,7 @@ export class AnalysisService {
       return Array.isArray(result) ? result : overlaps.map(overlap => overlap && 'error' in overlap ? overlap : overlap ? result : 0);
     };
     const population = counts('ward population', 'Population/nepal_polygon.shp', (layer, overlap) => this.populationFromLayer(layer, overlap).total);
-    const buildings = counts('ward buildings', 'buildings/osm_google_microsoft_buildings_NPL.fgb', (layer, overlap) => {
+    const buildings = counts('ward buildings', BUILDINGS_FILE, (layer, overlap) => {
       let total = 0;
       for (const feature of layer.features) if (feature.getGeometry()?.intersects(overlap)) total++;
       return total;

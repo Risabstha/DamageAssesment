@@ -66,6 +66,7 @@ export class FloodExtentReportService {
     return {
       reports: rows.map(({ internal_id, ...row }) => ({
         ...row,
+        results: this.resultFiles(row.results, row.id),
         name: row.name || `Report #${internal_id}`,
         created_at: this.formatDate(row.created_at),
         updated_at: this.formatDate(row.updated_at),
@@ -104,6 +105,16 @@ export class FloodExtentReportService {
     const deleted = await this.reports.adminDeleteAll();
     this.deleteFiles(deleted);
     return { success: true, deleted: deleted.length };
+  }
+
+  private resultFiles(results: unknown, id: string): object | null {
+    if (results && typeof results === 'object' && !Array.isArray(results) &&
+        'files' in results && results.files && typeof results.files === 'object' &&
+        !Array.isArray(results.files)) {
+      return results.files;
+    }
+    this.logger.warn(`Flood analysis ${id} has no valid result files.`);
+    return null;
   }
 
   private deleteFiles(ids: string[]) {

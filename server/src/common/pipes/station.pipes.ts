@@ -15,12 +15,52 @@ export type StationMetadataFields = Pick<
 export type UpdateStationInput = Partial<StationMetadataFields>;
 export type StationStatusInput = { is_active: boolean };
 
+export class StationStatusFilterPipe implements PipeTransform<unknown, boolean> {
+  transform(value: unknown): boolean {
+    if (value !== 'active' && value !== 'inactive') {
+      throw new BadRequestException('Station status must be active or inactive.');
+    }
+    return value === 'active';
+  }
+}
+
 export class StationIdPipe implements PipeTransform<number, number> {
   transform(value: number): number {
     if (!Number.isSafeInteger(value) || value < 1) {
       throw new BadRequestException('Station ID must be a positive integer.');
     }
     return value;
+  }
+}
+
+export class StationSearchPipe implements PipeTransform<unknown, string> {
+  transform(value: unknown): string {
+  console.log('Search value:', value);
+
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > 255) {
+      throw new BadRequestException('Search must be 1 to 255 characters.');
+    }
+    return value.trim();
+  }
+}
+
+export class DeleteStationsPipe implements PipeTransform<unknown, number[]> {
+  transform(body: unknown): number[] {
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        !('ids' in body) || !Array.isArray(body.ids) || !body.ids.length) {
+      throw new BadRequestException('Provide a non-empty array of station IDs.');
+    }
+    const ids: number[] = [];
+    const seen = new Set<number>();
+    for (const id of body.ids) {
+      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) {
+        throw new BadRequestException('Each station ID must be a positive 32-bit integer.');
+      }
+      if (seen.has(id)) throw new BadRequestException('Station IDs must be unique.');
+      seen.add(id);
+      ids.push(id);
+    }
+    return ids;
   }
 }
 

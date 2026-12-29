@@ -42,6 +42,7 @@ export class ReportsService {
         area_km2: row.area_km2,
         created_at: this.createdAt(row),
         updated_at: this.updatedAt(row),
+        geometry: row.geometry,
       })),
       page, limit, total, totalPages: Math.ceil(total / limit),
     };

@@ -206,7 +206,7 @@ export class FloodResultController {
     @Req() req: AuthenticatedRequest,
     @Res() res: Response,
   ) {
-    return this.sendResult(jobId, name, req.user.id, res, revision);
+    return this.sendResult(jobId, name, req.user, res, revision);
   }
 
   //? Endpoint to retrieve the latest flood extent result for a job
@@ -217,17 +217,17 @@ export class FloodResultController {
     @Req() req: AuthenticatedRequest,
     @Res() res: Response,
   ) {
-    return this.sendResult(jobId, name, req.user.id, res);
+    return this.sendResult(jobId, name, req.user, res);
   }
 
   private async sendResult(
     jobId: string,
     name: string,
-    userId: number,
+    user: AuthenticatedRequest['user'],
     res: Response,
     revision?: string,
   ) {
-    const file = await this.service.serveResult(jobId, name, userId, revision);
+    const file = await this.service.serveResult(jobId, name, user.id, revision, user.role);
     const contentType = name.endsWith('.geojson')
       ? 'application/geo+json'
       : name.endsWith('.zip')

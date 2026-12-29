@@ -3,6 +3,7 @@ import {
   BadGatewayException,
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   ServiceUnavailableException,
@@ -11,9 +12,6 @@ import {
   type MessageEvent,
 } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-
 import { parseExpressionAt } from 'acorn';
 import { load } from 'cheerio';
 import { parse } from 'csv-parse/sync';
@@ -21,7 +19,9 @@ import { stringify } from 'csv-stringify/sync';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { DhmHydrologyStation } from '../database/entities/dhm_hydrology_station.entity.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { DhmHydrologyStation } from '../database/entities/dhm_hydrology_station.entity.js';
+import { StationRepository } from './station.repository.js';
 import { RedisStore } from '../config/redis.store.js';
 import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
 import { CreateStationInput } from '../common/pipes/station.pipes.js';
@@ -417,8 +417,7 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
   private readonly pendingObservationSync = new Map<number, HydrologyStation>();
 
   constructor(
-    @InjectRepository(DhmHydrologyStation)
-    private readonly stationRepository: Repository<DhmHydrologyStation>,
+    private readonly stationRepository: StationRepository,
     private readonly redis: RedisStore,
   ) {}
 
@@ -512,9 +511,32 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
   }
 
   //* Tries to read station configurations from Redis first, then PostgreSQL on a cache miss. If the database is empty, it imports station metadata from the CSV.
-  async listStationConfigurationsPage({ page, limit }: PaginationInput) {
-    const configurations = [...await this.getStationConfigurations()]
-      .sort((a, b) => a.station_id - b.station_id);
+  async listStationConfigurationsPage(pagination: PaginationInput) {
+    return this.stationConfigurationsPage(await this.getStationConfigurations(), pagination);
+  }
+
+  async searchStationConfigurationsPage(pagination: PaginationInput, query: string) {
+    const name = query.toLowerCase();                               //* convert query to lowercase for case-insensitive search
+    const id = /^\d+$/.test(query) ? Number(query) : null;          //* convert query to number if it consists only of digits, otherwise set to null
+    
+    //* Stations are loaded from Redis, or PostgreSQL on a cache miss.
+    //* .filter() keeps stations whose ID exactly matches a numeric query or whose name contains the query, ignoring case.
+    const configurations = (await this.getStationConfigurations()).filter((station) =>
+      (id !== null && Number.isSafeInteger(id) && station.station_id === id) ||
+      station.station_name.toLowerCase().includes(name),
+    );
+    return this.stationConfigurationsPage(configurations, pagination);
+  }
+
+  async listStationConfigurationsByStatusPage(pagination: PaginationInput, isActive: boolean) {
+    const configurations = (await this.getStationConfigurations()).filter(
+      (station) => station.is_active === isActive,
+    );
+    return this.stationConfigurationsPage(configurations, pagination);
+  }
+
+  private stationConfigurationsPage(configurations: StationConfiguration[], { page, limit }: PaginationInput) {
+    configurations = [...configurations].sort((a, b) => a.station_id - b.station_id);
     const total = configurations.length;
     const offset = (page - 1) * limit;
     return {
@@ -551,6 +573,7 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  //* Retrieves the current snapshot of hydrology stations from Redis (or PostgreSQL on cache miss), including active stations, failed station IDs, and expected station count.
   private async getStationConfigurations(): Promise<StationConfiguration[]> {
     if (this.stationConfigurationsPromise)
       return (await this.stationConfigurationsPromise).filter(
@@ -574,9 +597,7 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
     let configurations = await this.readStationConfigurationCache();
     if (configurations) return configurations;
 
-    let records = await this.stationRepository.find({
-      order: { station_id: 'ASC' },
-    });
+    let records = await this.stationRepository.findAll();
     if (!records.length) records = await this.importLegacyCsvStations();
     configurations = records.map((record) => validateConfiguration(record));
     await this.writeStationConfigurationCache(configurations);
@@ -692,26 +713,24 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
   private async importLegacyCsvStations(): Promise<DhmHydrologyStation[]> {
     const csv = await this.readCsvDocument();
     if (!csv.rows.size) return [];
-    const records: DhmHydrologyStation[] = [];
+    const records: Partial<DhmHydrologyStation>[] = [];
     for (const [stationId, row] of csv.rows) {
       const stationName = nullableText(row.station_name, 'station name');
       if (!stationName) continue;
-      records.push(
-        this.stationRepository.create({
-          station_id: stationId,
-          station_name: stationName,
-          river_name: nullableText(row.river_name, 'river name'),
-          latitude: this.csvNumber(row.latitude),
-          longitude: this.csvNumber(row.longitude),
-          elevation: this.csvNumber(row.river_bed_elevation),
-          district: nullableText(row.district, 'district'),
-          description: nullableText(row.description, 'description'),
-          is_active: row.is_active !== 'false',
-          metadata_updated_at: this.csvDate(row.metadata_updated_at),
-        }),
-      );
+      records.push({
+        station_id: stationId,
+        station_name: stationName,
+        river_name: nullableText(row.river_name, 'river name'),
+        latitude: this.csvNumber(row.latitude),
+        longitude: this.csvNumber(row.longitude),
+        elevation: this.csvNumber(row.river_bed_elevation),
+        district: nullableText(row.district, 'district'),
+        description: nullableText(row.description, 'description'),
+        is_active: row.is_active !== 'false',
+        metadata_updated_at: this.csvDate(row.metadata_updated_at),
+      });
     }
-    if (records.length) return this.stationRepository.save(records);
+    if (records.length) return this.stationRepository.insertMany(records);
     return [];
   }
 
@@ -874,6 +893,44 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
   }
 
   //? Admin adds - station_id and optionally elevation: rest are fetched from DHM metadata(website)
+  private async fetchStationMetadata(stationId: number): Promise<DhmStationMetadata> {
+    for (let attempt = 1; ; attempt++) {
+      let retryable = true;
+      try {
+        let response: Response;
+        let html: string;
+        try {
+          response = await fetch(
+            `https://dhm.gov.np/hydrology/hms-Single/${stationId}`,
+            { signal: AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(15_000)]) },
+          );
+          if (response.status === 404) throw new NotFoundException('DHM station was not found.');
+          if (!response.ok) {
+            retryable = response.status === 429 || response.status >= 500;
+            throw new ServiceUnavailableException(`DHM station metadata returned HTTP ${response.status}.`);
+          }
+          html = await response.text();
+        } catch (error) {
+          if (error instanceof NotFoundException || error instanceof ServiceUnavailableException) throw error;
+          throw new ServiceUnavailableException('Could not retrieve station metadata from DHM.', { cause: error });
+        }
+        try {
+          return parseStationPage(html, stationId);
+        } catch (error) {
+          throw new BadGatewayException('DHM returned invalid station metadata.', { cause: error });
+        }
+      } catch (error) {
+        if (error instanceof NotFoundException) throw error;
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+        this.logger.warn(
+          `DHM metadata attempt ${attempt}/3 failed for station ${stationId}: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+        if (attempt >= 3 || !retryable || this.shutdown.signal.aborted) throw error;
+        await delay(attempt * 500, undefined, { signal: this.shutdown.signal });
+      }
+    }
+  }
+
   async addNewStation(
     input: CreateStationInput,
   ): Promise<StationConfiguration> {
@@ -882,82 +939,33 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
     if (this.deletingStationIds.has(stationId)) {
       throw new ConflictException('Station deletion is in progress.');
     }
-    if (await this.stationRepository.findOneBy({ station_id: stationId })) {
+    if (await this.stationRepository.findByStationId(stationId)) {
       throw new ConflictException(
         'A station with this station_id already exists.',
       );
     }
 
-    //* fetches station metadata from DHM website - description, latitude, longitude, river_name, district, station_name, etc.
-    let response: Response;
-    try {
-      response = await fetch(
-        `https://dhm.gov.np/hydrology/hms-Single/${stationId}`,
-        {
-          signal: AbortSignal.timeout(15_000),
-        },
-      );
-    } catch {
-      throw new ServiceUnavailableException(
-        'Could not retrieve station metadata from DHM.',
-      );
-    }
-
-    if (response.status === 404)
-      throw new NotFoundException('DHM station was not found.');
-    if (!response.ok) {
-      throw new ServiceUnavailableException(
-        `DHM station metadata returned HTTP ${response.status}.`,
-      );
-    }
-
-    let metadata: DhmStationMetadata;
-    try {
-      metadata = parseStationPage(await response.text(), stationId); //* extracts required metadata from the DHM station page using parseStationPage method
-    } catch {
-      throw new BadGatewayException('DHM returned invalid station metadata.');
-    }
-    let record: DhmHydrologyStation;
+    const metadata = await this.fetchStationMetadata(stationId);
     if (this.deletingStationIds.has(stationId)) {
       throw new ConflictException('Station deletion is in progress.');
     }
-    try {
-      /*
-       * create({...}) builds an entity in memory; it doesn’t query the database.
-       * save(...) inserts it into PostgreSQL and returns the saved record.
-       */
-      record = await this.stationRepository.save(
-        this.stationRepository.create({
-          station_id: stationId,
-          station_name: metadata.station_name,
-          river_name: metadata.river_name,
-          latitude: metadata.latitude,
-          longitude: metadata.longitude,
-          elevation: input.elevation ?? null,
-          district: metadata.district,
-          description: metadata.description,
-          is_active: true,
-          metadata_updated_at: new Date(),
-        }),
-      );
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === '23505'
-      ) {
-        throw new ConflictException(
-          'A station with this station_id already exists.',
-        );
-      }
-      throw error;
-    }
+    const record = await this.stationRepository.insert({
+      station_id: stationId,
+      station_name: metadata.station_name,
+      river_name: metadata.river_name,
+      latitude: metadata.latitude,
+      longitude: metadata.longitude,
+      elevation: input.elevation ?? null,
+      district: metadata.district,
+      description: metadata.description,
+      is_active: true,
+      metadata_updated_at: new Date(),
+    });
     this.deletedStationIds.delete(stationId);
     const configuration = validateConfiguration(record);    //* validates the station record and returns the configuration object
     await this.publishConfigurationChange(configuration);  //* publishes the configuration change to notify other parts of the system about the updated station metadata. ( update in-memory snapshot immediately , update csv row if possible )
     return configuration;
-  }
+  } 
 
   async updateStation(
     stationId: number,
@@ -965,21 +973,17 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
   ): Promise<StationConfiguration> {
     // this.requireStationId(stationId);                   //* only adds protection if the service is called directly, bypassing the controller. Otherwise, it’s duplicate validation.
     const metadata = this.parseMetadata(input);
-    const existing = await this.stationRepository.findOneBy({
-      station_id: stationId,
-    });
+    const existing = await this.stationRepository.findByStationId(stationId);
     if (!existing) throw new NotFoundException('Station not found.');
     if (Object.entries(metadata).every(([field, value]) => Reflect.get(existing, field) === value)) {
       throw new BadRequestException('cannot be same as existing');
     }
-    const result = await this.stationRepository.update(
-      { station_id: stationId },
-      { ...metadata, metadata_updated_at: new Date() },
-    );
-    if (!result.affected) throw new NotFoundException('Station not found.');
-    const record = await this.stationRepository.findOneBy({
-      station_id: stationId,
+    const updated = await this.stationRepository.update(stationId, {
+      ...metadata,
+      metadata_updated_at: new Date(),
     });
+    if (!updated) throw new NotFoundException('Station not found.');
+    const record = await this.stationRepository.findByStationId(stationId);
     if (!record) throw new NotFoundException('Station not found.');
     const configuration = validateConfiguration(record);
     await this.publishConfigurationChange(configuration);
@@ -1002,25 +1006,113 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
         'Body must contain only a boolean is_active field.',
       );
     }
-    const existing = await this.stationRepository.findOneBy({
-      station_id: stationId,
-    });
+    const existing = await this.stationRepository.findByStationId(stationId);
     if (!existing) throw new NotFoundException('Station not found.');
     if (existing.is_active === input.is_active) {
       throw new BadRequestException('cannot be same as existing');
     }
-    const result = await this.stationRepository.update(
-      { station_id: stationId },
-      { is_active: input.is_active },
-    );
-    if (!result.affected) throw new NotFoundException('Station not found.');
-    const record = await this.stationRepository.findOneBy({
-      station_id: stationId,
+    const updated = await this.stationRepository.update(stationId, {
+      is_active: input.is_active,
     });
+    if (!updated) throw new NotFoundException('Station not found.');
+    const record = await this.stationRepository.findByStationId(stationId);
     if (!record) throw new NotFoundException('Station not found.');
     const configuration = validateConfiguration(record);
     await this.publishConfigurationChange(configuration);
     return { station_id: stationId, is_active: record.is_active };
+  }
+
+  async deleteStations(stationIds: number[]): Promise<{ success: true; deleted: number }> {
+    if (stationIds.some((id) => this.deletingStationIds.has(id))) {           //* Checks whether any ID is already being deleted, and prevents concurrent deletion of the same station.
+      throw new ConflictException('Station deletion is in progress.');
+    }
+    for (const id of stationIds) this.deletingStationIds.add(id);             //* then, marks all deletion requested IDs as in progress.
+    
+    const markedIds: number[] = [];
+    const removedRows = new Map<number, Record<string, string>>();            //* It saves the removed rows in removedRows, then removes them from the CSV.
+    let csvUpdated = false;
+    let databaseDeleted = false;
+    try {
+      await this.getStationConfigurations();
+
+      //* Inside a transaction, it deletes all requested IDs. If the affected count differs from the requested count, it throws an error and PostgreSQL rolls back.
+      await this.stationRepository.deleteMany(stationIds, async (deletedCount) => {
+        if (deletedCount !== stationIds.length) {
+          throw new NotFoundException('One or more stations were not found.');
+        }
+        for (const id of stationIds) {
+          if (!this.deletedStationIds.has(id)) {
+            this.deletedStationIds.add(id);
+            markedIds.push(id);
+          }
+        }
+        //* After marking IDs as deleted in the database, it proceeds to update the CSV document accordingly.
+        await this.updateCsvDocument((document) => {
+          for (const id of stationIds) {
+            const row = document.rows.get(id);
+            if (row) removedRows.set(id, row);
+            document.rows.delete(id);
+          }
+          return removedRows.size > 0;
+        });
+        csvUpdated = true;
+      });
+      databaseDeleted = true;
+      const deleted = new Set(stationIds);
+      for (const id of stationIds) {
+        this.pendingMetadataSync.delete(id);
+        this.pendingObservationSync.delete(id);
+        this.stations.delete(id);
+      }
+      this.stationConfigurations = this.stationConfigurations.filter(
+        (station) => !deleted.has(station.station_id),
+      );
+      this.failures = this.failures.filter((id) => !deleted.has(id));
+      try {
+        //* replaces the Redis station-configuration cache with the updated station configurations after deletion.
+        await this.writeStationConfigurationCache(this.stationConfigurations, true);
+      } catch (error) {
+        throw new InternalServerErrorException(
+          'Stations were deleted, but the station cache could not be synchronized.',
+          { cause: error },
+        );
+      } finally {
+        this.updates.next({ type: 'stations', data: this.snapshot() });
+      }
+      return { success: true, deleted: stationIds.length };
+    } catch (error) {
+      if (!databaseDeleted) {
+        const cleanupErrors: unknown[] = [];
+        if (csvUpdated && removedRows.size) {
+          try {
+            await this.updateCsvDocument((document) => {
+              for (const [id, row] of removedRows) document.rows.set(id, row);
+              return true;
+            });
+          } catch (restoreError) {
+            cleanupErrors.push(restoreError);
+          }
+        }
+        for (const id of markedIds) this.deletedStationIds.delete(id);
+        if (markedIds.length) {
+          try {
+            await this.redis.invalidateStationConfigurations();
+            await this.applyStationConfigurations(await this.getStationConfigurations());
+          } catch (restoreError) {
+            cleanupErrors.push(restoreError);
+          }
+        }
+        if (cleanupErrors.length) {
+          throw new InternalServerErrorException(
+            'Bulk deletion failed and station data could not be fully restored.',
+            { cause: new AggregateError([error, ...cleanupErrors]) },
+          );
+        }
+      }
+      throw error;
+    } finally {
+      for (const id of stationIds) this.deletingStationIds.delete(id);
+    }
   }
 
   async deleteStation(stationId: number): Promise<{ success: true }> {
@@ -1033,7 +1125,7 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
     let removedRow: Record<string, string> | undefined;
     try {
       await this.getStationConfigurations();
-      const record = await this.stationRepository.findOneBy({ station_id: stationId });
+      const record = await this.stationRepository.findByStationId(stationId);
       if (!record) throw new NotFoundException('Station not found.');
       if (!this.deletedStationIds.has(stationId)) {
         this.deletedStationIds.add(stationId);
@@ -1044,8 +1136,8 @@ export class StationService implements OnModuleInit, OnModuleDestroy {
         return document.rows.delete(stationId);
       });
       try {
-        const result = await this.stationRepository.delete({ station_id: stationId });
-        if (!result.affected) throw new NotFoundException('Station not found.');
+        const deleted = await this.stationRepository.delete(stationId);
+        if (!deleted) throw new NotFoundException('Station not found.');
         databaseDeleted = true;
       } catch (error) {
         if (removedRow) {

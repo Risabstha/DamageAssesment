@@ -24,6 +24,7 @@ import { Roles } from '../common/decorators/roles.decorator.js';
 import { LimitedPaginationParamsPipe } from '../common/pipes/pagination.pipes.js';
 import { UserEmailPipe } from '../user/user.pipes.js';
 import { AnalysisService } from './analysis.service.js';
+import { LayerProcessService } from './layer-process.service.js';
 import { UploadService } from './upload.service.js';
 import { RiverStreamsService } from './river-streams.service.js';
 import { ReportsService } from './reports.service.js';
@@ -47,6 +48,7 @@ export class WatershedController {
     private readonly auth: AuthService,
     private readonly riverStreams: RiverStreamsService,
     private readonly reports: ReportsService,
+    private readonly layerProcess: LayerProcessService,
   ) {}
 
   //? bbox here is the bounding box of viewport in the format [west, south, east, north]
@@ -174,7 +176,7 @@ export class WatershedController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     const geometry = await this.reports.geometry(req.user.id, id); //* user's id  &&  report id
-    return this.analysis.mapLayers(this.analysis.validate(geometry));
+    return this.layerProcess.mapLayers(geometry);             //* using seperate helper process for layer analysis - so, it doesn't block the main thread
   }
 
   @Delete('report/:id')

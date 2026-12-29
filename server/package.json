@@ -8,11 +8,13 @@
   "type": "module",
   "scripts": {
     "build": "nest build",
+    "buildings:convert": "node --env-file-if-exists=.env scripts/convert-buildings.mjs",
+    "buildings:ensure": "node --env-file-if-exists=.env scripts/convert-buildings.mjs --if-missing",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "start": "nest start",
-    "start:dev": "nest start --watch",
-    "start:debug": "nest start --debug --watch",
+    "start": "npm run buildings:ensure && nest start",
+    "start:dev": "npm run buildings:ensure && nest start --watch",
+    "start:debug": "npm run buildings:ensure && nest start --debug --watch",
     "start:prod": "node dist/main",
     "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run",
@@ -49,6 +51,7 @@
     "typeorm": "^1.1.3"
   },
   "devDependencies": {
+    "@duckdb/node-api": "2.0.1-r.2",
     "@nestjs/cli": "^12.0.0",
     "@nestjs/mau": "^0.2.6",
     "@nestjs/schematics": "^12.0.0",

@@ -13,14 +13,14 @@
 // }
 
 //? Nest Js has inbuild support for Server-Sent Events (SSE) using the @Sse() decorator
-import { Body, Controller, Delete, Get, Header, Param, ParseIntPipe, Patch, Post, Sse, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, ParseIntPipe, Patch, Post, Query, Sse, UseGuards } from '@nestjs/common';
 import { StationService } from './station.service.js';
 import { AuthGuard } from '../common/guards/auth/auth.guard.js';
 import { RolesGuard } from '../common/guards/roles/roles.guard.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { LimitedPaginationParamsPipe } from '../common/pipes/pagination.pipes.js';
 import type { PaginationInput } from '../common/pipes/pagination.pipes.js';
-import { CreateStationPipe, StationIdPipe, StationStatusPipe, UpdateStationPipe } from '../common/pipes/station.pipes.js';
+import { CreateStationPipe, DeleteStationsPipe, StationIdPipe, StationSearchPipe, StationStatusFilterPipe, StationStatusPipe, UpdateStationPipe } from '../common/pipes/station.pipes.js';
 import type { CreateStationInput, StationStatusInput, UpdateStationInput } from '../common/pipes/station.pipes.js';
 
 @Controller('api/station')
@@ -53,6 +53,24 @@ export class StationManagementController {
   }
 
   @Header('Cache-Control', 'no-store')
+  @Get('search/:page/:limit')
+  searchStations(
+    @Param(LimitedPaginationParamsPipe) pagination: PaginationInput,
+    @Query('q', StationSearchPipe) query: string,       //* query parameter 'q' is validated and trimmed by StationSearchPipe : Search by station name or, station id
+  ) {
+    return this.stations.searchStationConfigurationsPage(pagination, query);
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Get('status/:status/:page/:limit')
+  listStationsByStatus(
+    @Param(LimitedPaginationParamsPipe) pagination: PaginationInput,
+    @Param('status', StationStatusFilterPipe) isActive: boolean,
+  ) {
+    return this.stations.listStationConfigurationsByStatusPage(pagination, isActive);
+  }
+
+  @Header('Cache-Control', 'no-store')
   @Get(':page/:limit')
   listStationsPage(@Param(LimitedPaginationParamsPipe) pagination: PaginationInput) {
     return this.stations.listStationConfigurationsPage(pagination);
@@ -80,6 +98,12 @@ export class StationManagementController {
     @Body(StationStatusPipe) input: StationStatusInput,
   ) {
     return this.stations.setStationStatus(id, input);
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Delete('many')
+  deleteStations(@Body(DeleteStationsPipe) ids: number[]) {
+    return this.stations.deleteStations(ids);
   }
 
   @Header('Cache-Control', 'no-store')

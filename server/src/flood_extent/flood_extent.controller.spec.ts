@@ -278,6 +278,106 @@ describe('FloodExtentController', () => {
     expect(cleanupUploadJob).toHaveBeenLastCalledWith('second');
   });
 
+  it('returns result files in admin lists and handles older reports without them', async () => {
+    const date = new Date('2026-01-01T10:00:00Z');
+    const base = {
+      user_username: 'Owner', user_email: 'owner@example.test',
+      name: 'Flood', spectral_indices: 'NDWI', created_at: date, updated_at: date,
+    };
+    const files = { preview: '/api/flood-extent/results/example/preview.png', geojson: 'extent.geojson' };
+    const adminList = vi.fn().mockResolvedValue({
+      rows: [
+        { ...base, internal_id: 1, id: 'one', results: { files, threshold: 0.1 } },
+        { ...base, internal_id: 2, id: 'two', results: {} },
+        { ...base, internal_id: 3, id: 'three', results: { files: 'invalid' } },
+      ],
+      total: 3,
+    });
+    const module = await Test.createTestingModule({
+      providers: [
+        FloodExtentReportService,
+        { provide: FloodExtentService, useValue: {} },
+        { provide: FloodExtentRepository, useValue: { adminList } },
+      ],
+    }).compile();
+    const service = module.get(FloodExtentReportService);
+    const result = await service.adminList('admin', { page: 1, limit: 10 });
+    expect(result.reports.map(report => report.results)).toEqual([files, null, null]);
+    expect(result.reports[0].results).not.toHaveProperty('threshold');
+  });
+
+  it('serves only visible reports’ saved result files to administrators', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'flood-admin-preview-'));
+    vi.stubEnv('UPLOADS_PATH', root);
+    const job = 'c93ea9b1-a319-4040-9817-5e86144c30a0';
+    const revision = '46824f44-af06-4c94-8d59-07b73adf4f41';
+    mkdirSync(join(root, job, revision), { recursive: true });
+    writeFileSync(join(root, job, revision, 'preview.png'), 'preview');
+    writeFileSync(join(root, job, revision, 'extent.geojson'), '{}');
+    writeFileSync(join(root, job, revision, 'flood_mask.tif'), 'mask');
+    writeFileSync(join(root, job, revision, 'flood_extent.zip'), 'shape');
+    writeFileSync(join(root, job, 'preview.png'), 'legacy');
+    const requireUser = vi.fn().mockRejectedValueOnce(new UnauthorizedException('Please sign in.'))
+      .mockResolvedValue({ id: 1, role: 'user' });
+    const rootUrl = `/api/flood-extent/results/${job}/${revision}`;
+    const adminDetail = vi.fn().mockResolvedValue({ results: { files: {
+      preview: `${rootUrl}/preview.png`, geojson: `${rootUrl}/extent.geojson`,
+      maskTif: `${rootUrl}/flood_mask.tif`, shapefile: `${rootUrl}/flood_extent.zip`,
+    } } });
+    const module = await Test.createTestingModule({
+      controllers: [FloodResultController],
+      providers: [
+        AuthGuard, FloodExtentService,
+        { provide: AuthService, useValue: { requireUser } },
+        { provide: FloodExtentRepository, useValue: { adminDetail, findByOwner: vi.fn().mockResolvedValue(null) } },
+      ],
+    }).compile();
+    const app = module.createNestApplication();
+    await app.init();
+    try {
+      const url = `${rootUrl}/preview.png`;
+      await request(app.getHttpServer()).get(url).expect(401);
+      await request(app.getHttpServer()).get(url).expect(404);
+      await request(app.getHttpServer()).get(`${rootUrl}/extent.geojson`).expect(404);
+      expect(adminDetail).not.toHaveBeenCalled();
+      requireUser.mockResolvedValue({ id: 2, role: 'admin' });
+      await request(app.getHttpServer()).get(url)
+        .expect('Content-Type', /image\/png/).expect('Cache-Control', 'private, no-store').expect(200)
+        .expect(response => expect(response.body.toString()).toBe('preview'));
+      expect(adminDetail).toHaveBeenLastCalledWith('admin', job);
+      for (const [name, type] of [
+        ['extent.geojson', /application\/geo\+json/], ['flood_mask.tif', /image\/tiff/],
+        ['flood_extent.zip', /application\/zip/], ['preview.png', /image\/png/],
+      ] as const) {
+        await request(app.getHttpServer()).get(`${rootUrl}/${name}`)
+          .expect('Content-Type', type).expect('Cache-Control', 'private, no-store').expect(200);
+      }
+      await request(app.getHttpServer()).get(`${rootUrl}/inputs`).expect(404);
+      await request(app.getHttpServer()).get(`/api/flood-extent/results/${job}/preview.png`).expect(404);
+      adminDetail.mockResolvedValueOnce(null);
+      await request(app.getHttpServer()).get(url).expect(404);
+      adminDetail.mockResolvedValueOnce(null);
+      await request(app.getHttpServer()).get(`${rootUrl}/extent.geojson`).expect(404);
+      requireUser.mockResolvedValue({ id: 3, role: 'superadmin' });
+      await request(app.getHttpServer()).get(`${rootUrl}/extent.geojson`).expect(200);
+      expect(adminDetail).toHaveBeenLastCalledWith('superadmin', job);
+      adminDetail.mockResolvedValueOnce({ results: { files: { preview: `/api/flood-extent/results/${job}/preview.png` } } });
+      await request(app.getHttpServer()).get(`/uploads/${job}/preview.png`).expect(200);
+      adminDetail.mockResolvedValueOnce({ results: { files: { preview: `/api/flood-extent/results/${job}/inputs/preview.png` } } });
+      await request(app.getHttpServer()).get(url).expect(404);
+      adminDetail.mockResolvedValueOnce({ results: { files: { geojson: `${rootUrl}/flood_mask.tif` } } });
+      await request(app.getHttpServer()).get(`${rootUrl}/extent.geojson`).expect(404);
+      adminDetail.mockResolvedValueOnce({ results: { files: { maskTif: `/api/flood-extent/results/${job}/flood_mask.tif` } } });
+      await request(app.getHttpServer()).get(`${rootUrl}/flood_mask.tif`).expect(404);
+      adminDetail.mockResolvedValueOnce({ results: {} });
+      await request(app.getHttpServer()).get(url).expect(404);
+    } finally {
+      await app.close();
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('requires a valid owner session for both result URL forms', async () => {
     const root = mkdtempSync(join(tmpdir(), 'flood-route-'));
     vi.stubEnv('UPLOADS_PATH', root);

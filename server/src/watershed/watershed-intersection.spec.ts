@@ -1,12 +1,15 @@
 import { Test } from '@nestjs/testing';
-import type { INestApplication } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
+import type { ExecutionContext, INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AnalysisService } from './analysis.service.js';
+import { LayerProcessService } from './layer-process.service.js';
 import { UploadService } from './upload.service.js';
 import { WatershedController } from './watershed.controller.js';
 import { RiverStreamsService } from './river-streams.service.js';
 import { ReportsService } from './reports.service.js';
 import { AuthService } from '../auth/auth.service.js';
+import { AuthGuard } from '../common/guards/auth/auth.guard.js';
 
 const square = (x: number) => ({
   type: 'Polygon',
@@ -21,23 +24,43 @@ describe('intersection endpoints', () => {
     layers: {} as ReturnType<AnalysisService['analyze']>['layers'],
   });
   const save = vi.fn().mockResolvedValue({ id: 42, public_id: 'fa4bfddd-df31-4b52-aab3-bc3800952d4d' });
+  const geometry = vi.fn();
+  const mapLayers = vi.fn();
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [WatershedController],
       providers: [
         { provide: AnalysisService, useValue: analysis }, UploadService,
+        { provide: LayerProcessService, useValue: { mapLayers } },
         { provide: AuthService, useValue: { current: () => ({ id: 1 }) } },
-        { provide: ReportsService, useValue: { save } },
+        { provide: ReportsService, useValue: { save, geometry } },
         { provide: RiverStreamsService, useValue: {} },
       ],
+    }).overrideGuard(AuthGuard).useValue({
+      canActivate: (context: ExecutionContext) => {
+        context.switchToHttp().getRequest().user = { id: 1 };
+        return true;
+      },
     }).compile();
     app = module.createNestApplication();
     await app.init();
   });
 
   afterAll(async () => { await app.close(); vi.restoreAllMocks(); });
-  beforeEach(() => { analyze.mockClear(); save.mockClear(); });
+  beforeEach(() => { analyze.mockClear(); save.mockClear(); geometry.mockReset(); mapLayers.mockReset(); });
+
+  it('checks report ownership before passing saved geometry to the layer process', async () => {
+    const id = 'fa4bfddd-df31-4b52-aab3-bc3800952d4d';
+    geometry.mockResolvedValueOnce(square(83)).mockRejectedValueOnce(new NotFoundException());
+    mapLayers.mockResolvedValue({ buildings: { error: 'unavailable' }, wards: { error: 'unavailable' } });
+    await request(app.getHttpServer()).get(`/api/watershed/report/${id}/layers`).expect(200);
+    expect(geometry).toHaveBeenCalledWith(1, id);
+    expect(mapLayers).toHaveBeenCalledOnce();
+    expect(mapLayers).toHaveBeenCalledWith(square(83));
+    await request(app.getHttpServer()).get(`/api/watershed/report/${id}/layers`).expect(404);
+    expect(mapLayers).toHaveBeenCalledOnce();
+  });
 
   it('passes the intersection to the existing pipeline and saves that geometry', async () => {
     const response = await request(app.getHttpServer()).post('/api/watershed/analyze')

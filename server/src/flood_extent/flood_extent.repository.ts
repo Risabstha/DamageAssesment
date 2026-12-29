@@ -14,6 +14,7 @@ export interface AdminFloodRow {
   user_email: string | null;
   name: string;
   spectral_indices: string;
+  results: unknown;
   created_at: Date;
   updated_at: Date;
 }
@@ -104,6 +105,7 @@ export class FloodExtentRepository {
       .addSelect('owner.username', 'user_username')
       .addSelect('owner.email', 'user_email')
       .addSelect('report.name', 'name')
+      .addSelect('report.results', 'results')
       .addSelect('report.spectral_indices', 'spectral_indices')
       .addSelect('report.created_at', 'created_at')
       .addSelect('report.updated_at', 'updated_at');

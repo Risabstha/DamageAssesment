@@ -41,10 +41,13 @@ describe('StationController', () => {
     let user: AuthenticatedRequest['user'] | undefined;
     const service = {
       listStationConfigurationsPage: vi.fn(),
+      searchStationConfigurationsPage: vi.fn(),
+      listStationConfigurationsByStatusPage: vi.fn(),
       addNewStation: vi.fn().mockResolvedValue({}),
       updateStation: vi.fn().mockResolvedValue({}),
       setStationStatus: vi.fn().mockResolvedValue({}),
       deleteStation: vi.fn().mockResolvedValue({}),
+      deleteStations: vi.fn().mockResolvedValue({ success: true, deleted: 2 }),
     };
 
     beforeAll(async () => {
@@ -88,6 +91,60 @@ describe('StationController', () => {
       await request(app.getHttpServer()).get('/api/stations/1/10').expect(401);
       user = { id: 1, public_id: 'id', username: 'user', email: 'user@example.com', role_id: 1, role: 'user' };
       await request(app.getHttpServer()).get('/api/stations/1/10').expect(403);
+    });
+
+    it('validates and delegates paginated station searches', async () => {
+      const result = { stations: [{ station_id: 9001 }], page: 1, limit: 10, total: 1, totalPages: 1 };
+      service.searchStationConfigurationsPage.mockResolvedValue(result);
+      const response = await request(app.getHttpServer())
+        .get('/api/stations/search/1/10').query({ q: '  Station  ' }).expect(200);
+      expect(response.body).toEqual(result);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(service.searchStationConfigurationsPage).toHaveBeenCalledWith({ page: 1, limit: 10 }, 'Station');
+      for (const q of ['', '   ', 'x'.repeat(256)]) {
+        await request(app.getHttpServer()).get('/api/stations/search/1/10').query({ q }).expect(400);
+      }
+      await request(app.getHttpServer()).get('/api/stations/search/0/10').query({ q: 'x' }).expect(400);
+      expect(service.searchStationConfigurationsPage).toHaveBeenCalledOnce();
+      user = undefined;
+      await request(app.getHttpServer()).get('/api/stations/search/1/10').query({ q: 'x' }).expect(401);
+      user = { id: 1, public_id: 'id', username: 'user', email: 'user@example.com', role_id: 1, role: 'user' };
+      await request(app.getHttpServer()).get('/api/stations/search/1/10').query({ q: 'x' }).expect(403);
+    });
+
+    it('validates status filtering and pagination and restricts it to administrators', async () => {
+      const result = { stations: [{ station_id: 9001, is_active: true }], page: 1, limit: 10, total: 1, totalPages: 1 };
+      service.listStationConfigurationsByStatusPage.mockResolvedValue(result);
+      const response = await request(app.getHttpServer()).get('/api/stations/status/active/1/10').expect(200);
+      expect(response.body).toEqual(result);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(service.listStationConfigurationsByStatusPage).toHaveBeenLastCalledWith({ page: 1, limit: 10 }, true);
+      await request(app.getHttpServer()).get('/api/stations/status/inactive/2/5').expect(200);
+      expect(service.listStationConfigurationsByStatusPage).toHaveBeenLastCalledWith({ page: 2, limit: 5 }, false);
+      for (const path of ['enabled/1/10', 'true/1/10', 'ACTIVE/1/10', 'active/0/10', 'inactive/1/101']) {
+        await request(app.getHttpServer()).get(`/api/stations/status/${path}`).expect(400);
+      }
+      user = undefined;
+      await request(app.getHttpServer()).get('/api/stations/status/active/1/10').expect(401);
+      user = { id: 1, public_id: 'id', username: 'user', email: 'user@example.com', role_id: 1, role: 'user' };
+      await request(app.getHttpServer()).get('/api/stations/status/active/1/10').expect(403);
+      expect(service.listStationConfigurationsByStatusPage).toHaveBeenCalledTimes(2);
+    });
+
+    it('validates bulk station IDs and restricts deletion to administrators', async () => {
+      for (const body of [{}, { ids: [] }, { ids: [1, 1] }, { ids: [1, '2'] }, { ids: [0] }, { ids: [1.5] }, { ids: [2147483648] }, { ids: [Number.MAX_SAFE_INTEGER + 1] }]) {
+        await request(app.getHttpServer()).delete('/api/stations/many').send(body).expect(400);
+      }
+      expect(service.deleteStations).not.toHaveBeenCalled();
+      const response = await request(app.getHttpServer()).delete('/api/stations/many').send({ ids: [9001, 9002] }).expect(200);
+      expect(response.body).toEqual({ success: true, deleted: 2 });
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(service.deleteStations).toHaveBeenCalledWith([9001, 9002]);
+      user = undefined;
+      await request(app.getHttpServer()).delete('/api/stations/many').send({ ids: [9001] }).expect(401);
+      user = { id: 1, public_id: 'id', username: 'user', email: 'user@example.com', role_id: 1, role: 'user' };
+      await request(app.getHttpServer()).delete('/api/stations/many').send({ ids: [9001] }).expect(403);
+      expect(service.deleteStations).toHaveBeenCalledOnce();
     });
 
     it('validates creation and preserves the existing treatment of extra fields', async () => {

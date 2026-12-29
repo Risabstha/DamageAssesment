@@ -1,6 +1,6 @@
 # Watershed report
 
-NestJS and React implementation of the watershed report. It reads the local population shapefile, building FlatGeobuf, ward GeoJSON, and land-cover GeoTIFFs using GDAL. Results include population, building types, administrative units, land cover and a map overlay.
+NestJS and React implementation of the watershed report. It reads the local population shapefile, building FlatGeobuf, ward GeoJSON, and land-cover GeoTIFFs using GDAL. Results include population, building count, administrative units, land cover and a map overlay.
 
 ## Server logging
 
@@ -41,7 +41,7 @@ Set `ALLOWED_ORIGINS` in `server\.env` to a comma-separated list of exact browse
 When started from the server directory, the default data directory is `D:\1 ML project\upload\DamageAssesment\data`. Both analysis and river streams use `WATERSHED_DATA_DIR` first, then `DATA_PATH`, then this default. Docker sets `WATERSHED_DATA_DIR=/data/watershed` so a Windows `DATA_PATH` in `.env` does not override the container mount. The directory must contain:
 
 - `Population\nepal_polygon.shp` and its shapefile companions;
-- `buildings\osm_google_microsoft_buildings_NPL.fgb`;
+- `buildings\Nepal-building-footprint.fgb`, created from `Nepal-building-footprint.parquet` in the same folder by running `pnpm buildings:convert` in `server` (again whenever the parquet changes; the first run downloads DuckDB's spatial extension). `start`, `start:dev` and `start:debug` create it automatically only when it is missing; `start:prod` and Docker do not, so provide the file there;
 - `river_stream\waterways.fgb` (WGS84);
 - `nepal_wards\npl_admin4.geojson`;
 - `lulc\44R_20250101-20251231.tif` and `lulc\45R_20250101-20251231.tif`.
@@ -93,6 +93,12 @@ Admins and superadmins can list records, including inactive stations, at `GET /a
 
 Station request pipes validate and normalize these inputs before the service runs. Creation ignores other fields; use PATCH to change station metadata.
 
+Admins and superadmins can filter station configurations using `GET /api/stations/status/active/:page/:limit` or `GET /api/stations/status/inactive/:page/:limit`. The response uses the existing station pagination format (`stations`, `page`, `limit`, `total`, `totalPages`), with totals calculated after filtering and stations ordered by station ID. Pages start at 1 and limits are 1–100. Other status values return HTTP 400; no matches return an empty page with `total: 0` and `totalPages: 0`.
+
+Station creation retries DHM metadata retrieval up to three times, waiting 500 ms and then 1 second between attempts. This handles intermittent HTTP 200 pages containing empty station metadata (`var river = '[]'`), network failures, HTTP 429 and server errors. HTTP 404 and other non-retryable HTTP errors fail immediately. Each attempt has a 15-second timeout; metadata must still match the requested station and pass validation before any database insert. Failed attempts log the underlying reason.
+
+Admins and superadmins can search using `GET /api/stations/search/:page/:limit?q=<term>`. A numeric term matches the exact station ID; station names are matched case-insensitively by substring. Results use the same fields, ordering, and pagination as the station list. `DELETE /api/stations/many` accepts `{ "ids": [5047, 5080] }` and returns `{ "success": true, "deleted": 2 }`. IDs must be unique positive 32-bit integers. If any ID is missing, the database transaction is rolled back and no station is deleted. CSV changes are restored if the transaction fails; restoration failures are reported explicitly. If cache synchronization fails after the database commit, the error explicitly says the stations were deleted.
+
 Both station PATCH endpoints return HTTP 400 with `cannot be same as existing` when all supplied values already match the stored record.
 
 The public map GET and SSE endpoints keep their existing response shape. The current observation remains in memory and in CSV, not in PostgreSQL; after restart, the last observation is restored from CSV. If a refresh fails, the previous CSV/in-memory value remains and the station is reported as unavailable. SSE connections receive the current station snapshot and subsequent refreshes; named `heartbeat` events every 25 seconds keep idle connections active. Browsers reconnect automatically. Browsers do not scrape DHM; internet access is required for collection.
@@ -104,6 +110,8 @@ River streams are not loaded on initial map display. Enable **River Stream** in 
 ## Analysis map layers
 
 `POST /api/watershed/analyze` also returns `layers`: the building footprints (one MultiPolygon, coordinates rounded to 6 decimals) and ward boundaries (a FeatureCollection, rounded to 5 decimals) intersecting the boundary. Each ward feature has `district`, `municipality`, `ward_number`, and `area_km2`, `buildings` and `population` for the ward's overlap with the analysis boundary. Area is calculated from that overlap; counts include whole footprints and population cells that intersect it, so a feature crossing wards can be counted in more than one ward. A statistic that cannot be calculated contains `{ error }`. Each layer has `limit`, `exceeded` and its geometry. Above 30,000 buildings or 300 wards, `exceeded` is true and the geometry is `null`; building and ward statistics in `results` remain complete. A failed layer returns `{ error }`. Layers are not stored with reports; owners reload them from the datasets with `GET /api/watershed/report/:id/layers` (401 when signed out, 404 for another user's report).
+
+Saved-report layer calculations run in a separate process so they do not block session checks and other server requests. Each server process runs one layer calculation at a time and queues up to 19 more; additional requests receive HTTP 503. New analysis requests still run their calculations in the main server process.
 
 ## Accounts and reports
 
@@ -237,6 +245,8 @@ The multipart `config` JSON selects `index` (`NDVI`, `NDWI`, `MNDWI`, or the add
 To adjust a saved analysis without re-uploading, send authenticated `POST /api/flood-extent/<jobId>/recalculate` with JSON such as `{"threshold":0.1,"minPixels":20}`. Only the owner can recalculate. The same record is updated with new output URLs; previous output files remain available at their original URLs. Keep the uploads directory and PostgreSQL backups together.
 
 Owners can list their reports newest first with `GET /api/flood-extent/history/<page>/<limit>` (maximum limit 100) and retrieve saved geometry, results and input metadata with `GET /api/flood-extent/report/<jobId>`. Details do not expose server file paths. Owners can rename a report with `PUT /api/flood-extent/report/<jobId>/rename` and `{"name":"New name"}`, or delete it with `DELETE /api/flood-extent/report/<jobId>`. Admins and superadmins can list reports at `GET /api/flood-extent/admin/reports/<page>/<limit>`, filter by email at `GET /api/flood-extent/admin/reports/by-email/<page>/<limit>?email=...`, and view `GET /api/flood-extent/admin/report/<jobId>`. Admins cannot see superadmin-owned reports. Only superadmins can rename using `PUT /api/flood-extent/admin/report/<jobId>/rename` or delete using `DELETE /api/flood-extent/admin/reports/many` with `{"ids":["<jobId>"]}` or `DELETE /api/flood-extent/admin/reports/all`. Bulk deletion rejects missing IDs without deleting any reports.
+
+Admin list entries contain the stored result's `files` object as `results`, or `null` if it is missing or invalid. The result URLs, including `files.preview`, are accessible to the owner and to administrators who can view the report; non-owner administrators can access only its currently saved result files.
 
 Deletion removes each record and its job directory under `UPLOADS_PATH`, including inputs and output revisions; legacy files outside that directory are not removed. Recalculation and deletion of the same report are serialized. File removal occurs after the database deletion; if cleanup fails, the API reports an error and logs the affected IDs for manual cleanup.
 

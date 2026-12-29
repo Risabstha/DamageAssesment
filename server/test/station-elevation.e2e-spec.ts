@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { DataSource } from 'typeorm';
@@ -10,6 +11,7 @@ import { DhmHydrologyStation } from '../src/database/entities/dhm_hydrology_stat
 import type { RedisStore } from '../src/config/redis.store.js';
 import { StationManagementController } from '../src/station/station.controller.js';
 import { StationService } from '../src/station/station.service.js';
+import { StationRepository } from '../src/station/station.repository.js';
 import { closeTestDatabase, createTestDatabase } from './postgres.js';
 
 describe('station elevation persistence', () => {
@@ -30,7 +32,7 @@ describe('station elevation persistence', () => {
       invalidateStationConfigurations: async () => { cached = null; },
     };
     service = new StationService(
-      database.getRepository(DhmHydrologyStation),
+      new StationRepository(database.getRepository(DhmHydrologyStation)),
       redis as unknown as RedisStore,
     );
   });
@@ -96,6 +98,91 @@ describe('station elevation persistence', () => {
     expect((await service.listStationConfigurations()).some(station => station.station_id === 9002)).toBe(false);
   });
 
+  it('searches and atomically deletes multiple stations from PostgreSQL and CSV', async () => {
+    const repository = database.getRepository(DhmHydrologyStation);
+    await repository.save(repository.create([
+      { station_id: 9101, station_name: 'Upper River', is_active: true },
+      { station_id: 9102, station_name: 'Lower river', is_active: false },
+      { station_id: 9103, station_name: 'Other', is_active: true },
+    ]));
+    const csvPath = join(directory, 'stations.csv');
+    await writeFile(csvPath, [
+      'id,station_id,station_name,latitude,longitude',
+      '9101,9101,Upper River,27.7,85.3',
+      '9102,9102,Lower river,27.7,85.3',
+      '9103,9103,Other,27.7,85.3',
+    ].join('\n'));
+    let cached: string | null = null;
+    const redis = {
+      getStationConfigurations: async () => cached,
+      setStationConfigurations: async (value: string) => { cached = value; },
+      invalidateStationConfigurations: async () => { cached = null; },
+    };
+    const httpService = new StationService(new StationRepository(repository), redis as unknown as RedisStore);
+    vi.spyOn(httpService, 'onModuleInit').mockResolvedValue(undefined);
+    const module = await Test.createTestingModule({
+      controllers: [StationManagementController],
+      providers: [RolesGuard, { provide: StationService, useValue: httpService }],
+    }).overrideGuard(AuthGuard).useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard).useValue({ canActivate: () => true })
+      .compile();
+    const app = module.createNestApplication();
+    await app.init();
+    try {
+      const byName = await request(app.getHttpServer()).get('/api/stations/search/2/1')
+        .query({ q: 'RIVER' }).expect(200);
+      expect(byName.body).toMatchObject({
+        stations: [{ station_id: 9102, is_active: false }], page: 2, limit: 1, total: 2, totalPages: 2,
+      });
+      const byId = await request(app.getHttpServer()).get('/api/stations/search/1/10')
+        .query({ q: '9101' }).expect(200);
+      expect(byId.body.stations.map((station: { station_id: number }) => station.station_id)).toEqual([9101]);
+      await request(app.getHttpServer()).delete('/api/stations/many')
+        .send({ ids: [9101, 9999] }).expect(404);
+      expect(await repository.findOneBy({ station_id: 9101 })).not.toBeNull();
+      expect(await readFile(csvPath, 'utf8')).toContain('9101');
+      await request(app.getHttpServer()).delete('/api/stations/many')
+        .send({ ids: [9101, 9102] }).expect(200, { success: true, deleted: 2 });
+      expect(await repository.findOneBy({ station_id: 9101 })).toBeNull();
+      expect(await repository.findOneBy({ station_id: 9102 })).toBeNull();
+      expect(await repository.findOneBy({ station_id: 9103 })).not.toBeNull();
+      const csv = await readFile(csvPath, 'utf8');
+      expect(csv).not.toContain('9101');
+      expect(csv).not.toContain('9102');
+      expect(csv).toContain('9103');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rolls back the database batch when the CSV cannot be read', async () => {
+    const repository = database.getRepository(DhmHydrologyStation);
+    await repository.save(repository.create([
+      { station_id: 9201, station_name: 'First', is_active: true },
+      { station_id: 9202, station_name: 'Second', is_active: true },
+    ]));
+    const csvPath = process.env.HYDROLOGY_STATIONS_CSV;
+    process.env.HYDROLOGY_STATIONS_CSV = directory;
+    let cached: string | null = null;
+    const redis = {
+      getStationConfigurations: async () => cached,
+      setStationConfigurations: async (value: string) => { cached = value; },
+      invalidateStationConfigurations: async () => { cached = null; },
+    };
+    const failingService = new StationService(new StationRepository(repository), redis as unknown as RedisStore);
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(failingService.deleteStations([9201, 9202])).rejects.toThrow();
+      expect(await repository.findOneBy({ station_id: 9201 })).not.toBeNull();
+      expect(await repository.findOneBy({ station_id: 9202 })).not.toBeNull();
+    } finally {
+      failingService.onModuleDestroy();
+      log.mockRestore();
+      if (csvPath === undefined) delete process.env.HYDROLOGY_STATIONS_CSV;
+      else process.env.HYDROLOGY_STATIONS_CSV = csvPath;
+    }
+  });
+
   it('rejects unchanged station PATCH requests and accepts real changes', async () => {
     const repository = database.getRepository(DhmHydrologyStation);
     await repository.save(repository.create({
@@ -113,7 +200,7 @@ describe('station elevation persistence', () => {
       setStationConfigurations: async (value: string) => { cached = value; },
       invalidateStationConfigurations: async () => { cached = null; },
     };
-    const httpService = new StationService(repository, redis as unknown as RedisStore);
+    const httpService = new StationService(new StationRepository(repository), redis as unknown as RedisStore);
     vi.spyOn(httpService, 'onModuleInit').mockResolvedValue(undefined);
     const module = await Test.createTestingModule({
       controllers: [StationManagementController],

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'csv-parse/sync';
 import { Logger, ServiceUnavailableException, type MessageEvent } from '@nestjs/common';
-import type { Repository } from 'typeorm';
+import type { FindOperator, Repository } from 'typeorm';
 import { DhmHydrologyStation } from '../database/entities/dhm_hydrology_station.entity.js';
 import type { RedisStore } from '../config/redis.store.js';
 import {
@@ -11,6 +11,7 @@ import {
   parsePointTable,
   parseStationPage,
 } from './station.service.js';
+import { StationRepository } from './station.repository.js';
 
 const ids = [5047, 5080, 260, 262, 85];
 const stationPage = (id: number, district = 'Kathmandu') => {
@@ -41,6 +42,7 @@ function createRepository(initial: Partial<DhmHydrologyStation>[] = []) {
     if (record.station_id !== undefined) records.set(record.station_id, record);
   }
   let nextId = 1;
+  const commitTransaction = vi.fn(async () => {});
   const repository = {
     find: vi.fn(async () => [...records.values()]),
     create: vi.fn((record: Partial<DhmHydrologyStation>) => ({
@@ -70,6 +72,30 @@ function createRepository(initial: Partial<DhmHydrologyStation>[] = []) {
     delete: vi.fn(async (criteria: { station_id: number }) => ({
       affected: records.delete(criteria.station_id) ? 1 : 0,
     })),
+    manager: {
+      transaction: vi.fn(async (action: (manager: {
+        getRepository: () => { delete: (criteria: { station_id: FindOperator<number> }) => Promise<{ affected: number }> };
+      }) => Promise<void>) => {
+        const before = new Map(records);
+        try {
+          await action({ getRepository: () => ({
+            delete: async ({ station_id }) => {
+              let affected = 0;
+              for (const id of station_id.value as number[]) {
+                if (records.delete(id)) affected++;
+              }
+              return { affected };
+            },
+          }) });
+          await commitTransaction();
+        } catch (error) {
+          records.clear();
+          for (const [id, record] of before) records.set(id, record);
+          throw error;
+        }
+      }),
+    },
+    commitTransaction,
     records,
   };
   return repository;
@@ -103,7 +129,7 @@ function stationService(repository: ReturnType<typeof createRepository>) {
     invalidateStationConfigurations: vi.fn(async () => { cached = null; }),
   };
   return new StationService(
-    repository as unknown as Repository<DhmHydrologyStation>,
+    new StationRepository(repository as unknown as Repository<DhmHydrologyStation>),
     redis as unknown as RedisStore,
   );
 }
@@ -128,6 +154,31 @@ describe('hydrology stations', () => {
     await rmdir(directory);
     if (previousCsv === undefined) delete process.env.HYDROLOGY_STATIONS_CSV;
     else process.env.HYDROLOGY_STATIONS_CSV = previousCsv;
+  });
+
+  it('filters station status before sorting and paginating, including empty pages', async () => {
+    const repository = createRepository([
+      storedStation(9003),
+      { ...storedStation(9002), is_active: false },
+      storedStation(9001),
+    ]);
+    const service = stationService(repository);
+    await expect(service.listStationConfigurationsByStatusPage({ page: 2, limit: 1 }, true))
+      .resolves.toMatchObject({
+        stations: [{ station_id: 9003, is_active: true }],
+        page: 2, limit: 1, total: 2, totalPages: 2,
+      });
+    await expect(service.listStationConfigurationsByStatusPage({ page: 1, limit: 10 }, false))
+      .resolves.toMatchObject({
+        stations: [{ station_id: 9002, is_active: false }],
+        total: 1, totalPages: 1,
+      });
+    await expect(service.listStationConfigurationsByStatusPage({ page: 3, limit: 1 }, true))
+      .resolves.toMatchObject({ stations: [], total: 2, totalPages: 2 });
+    await service.setStationStatus(9002, { is_active: true });
+    await expect(service.listStationConfigurationsByStatusPage({ page: 1, limit: 10 }, false))
+      .resolves.toEqual({ stations: [], page: 1, limit: 10, total: 0, totalPages: 0 });
+    service.onModuleDestroy();
   });
 
   it('paginates active and inactive station configurations with river-bed elevation', async () => {
@@ -160,6 +211,89 @@ describe('hydrology stations', () => {
     expect(await service.listStationConfigurationsPage({ page: 1, limit: 10 })).toEqual({
       stations: [], page: 1, limit: 10, total: 0, totalPages: 0,
     });
+    service.onModuleDestroy();
+  });
+
+  it('searches names case-insensitively and matches station IDs exactly before pagination', async () => {
+    const repository = createRepository([
+      { ...storedStation(10), station_name: 'Upper River' },
+      { ...storedStation(20), station_name: 'Lower river', is_active: false },
+      { ...storedStation(101), station_name: 'Other' },
+    ]);
+    const service = stationService(repository);
+    expect(await service.searchStationConfigurationsPage({ page: 2, limit: 1 }, 'RIVER')).toMatchObject({
+      stations: [{ station_id: 20, is_active: false }], page: 2, total: 2, totalPages: 2,
+    });
+    expect(await service.searchStationConfigurationsPage({ page: 1, limit: 10 }, '10')).toMatchObject({
+      stations: [{ station_id: 10 }], total: 1,
+    });
+    expect(await service.searchStationConfigurationsPage({ page: 1, limit: 10 }, 'missing')).toMatchObject({
+      stations: [], total: 0, totalPages: 0,
+    });
+    service.onModuleDestroy();
+  });
+
+  it('rolls back bulk deletion on missing stations and commit failure, including CSV rows', async () => {
+    const repository = createRepository([storedStation(5047), storedStation(5080), storedStation(260)]);
+    const service = stationService(repository);
+    const csvPath = join(directory, 'stations.csv');
+    await writeFile(csvPath, [
+      'id,station_id,station_name,latitude,longitude',
+      '5047,5047,First,27.7,85.3',
+      '5080,5080,Second,27.7,85.3',
+      '260,260,Other,27.7,85.3',
+    ].join('\n'));
+
+    await expect(service.deleteStations([5047, 9999])).rejects.toThrow('One or more stations were not found.');
+    expect([...repository.records.keys()]).toEqual([5047, 5080, 260]);
+    repository.commitTransaction.mockRejectedValueOnce(new Error('Commit failed'));
+    await expect(service.deleteStations([5047, 5080])).rejects.toThrow('Commit failed');
+    expect([...repository.records.keys()]).toEqual([5047, 5080, 260]);
+    expect((await service.listStationConfigurations()).map(station => station.station_id)).toEqual([260, 5047, 5080]);
+    expect((parse(await readFile(csvPath, 'utf8'), { columns: true }) as Record<string, string>[])
+      .map(row => row.station_id)).toEqual(['260', '5047', '5080']);
+    expect(await service.deleteStations([5047, 5080])).toEqual({ success: true, deleted: 2 });
+    expect([...repository.records.keys()]).toEqual([260]);
+    expect((await service.listStationConfigurations()).map(station => station.station_id)).toEqual([260]);
+    expect((parse(await readFile(csvPath, 'utf8'), { columns: true }) as Record<string, string>[])
+      .map(row => row.station_id)).toEqual(['260']);
+    service.onModuleDestroy();
+  });
+
+  it('rolls back the entire batch if its CSV cannot be read', async () => {
+    process.env.HYDROLOGY_STATIONS_CSV = directory;
+    const repository = createRepository([storedStation(5047), storedStation(5080)]);
+    const service = stationService(repository);
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    await expect(service.deleteStations([5047, 5080])).rejects.toThrow();
+    expect([...repository.records.keys()]).toEqual([5047, 5080]);
+    expect((await service.listStationConfigurations()).map(station => station.station_id)).toEqual([5047, 5080]);
+    service.onModuleDestroy();
+  });
+
+  it('reports a bulk cache failure explicitly after the stations were deleted', async () => {
+    let cached: string | null = null;
+    let failWrites = false;
+    const redis = {
+      getStationConfigurations: vi.fn(async () => cached),
+      setStationConfigurations: vi.fn(async (value: string) => {
+        if (failWrites) throw new Error('Redis write failed');
+        cached = value;
+      }),
+      invalidateStationConfigurations: vi.fn(async () => { throw new Error('Redis invalidation failed'); }),
+    };
+    const repository = createRepository([storedStation(5047), storedStation(5080)]);
+    const service = new StationService(
+      new StationRepository(repository as unknown as Repository<DhmHydrologyStation>),
+      redis as unknown as RedisStore,
+    );
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await service.listStationConfigurations();
+    failWrites = true;
+    await expect(service.deleteStations([5047, 5080]))
+      .rejects.toThrow('Stations were deleted, but the station cache could not be synchronized.');
+    expect(repository.records.size).toBe(0);
     service.onModuleDestroy();
   });
 
@@ -272,7 +406,7 @@ describe('hydrology stations', () => {
       invalidateStationConfigurations: vi.fn(async () => { throw new Error('Redis offline'); }),
     };
     const service = new StationService(
-      repository as unknown as Repository<DhmHydrologyStation>,
+      new StationRepository(repository as unknown as Repository<DhmHydrologyStation>),
       redis as unknown as RedisStore,
     );
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -299,7 +433,7 @@ describe('hydrology stations', () => {
       invalidateStationConfigurations: vi.fn(async () => undefined),
     };
     const service = new StationService(
-      repository as unknown as Repository<DhmHydrologyStation>,
+      new StationRepository(repository as unknown as Repository<DhmHydrologyStation>),
       redis as unknown as RedisStore,
     );
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -354,6 +488,66 @@ describe('hydrology stations', () => {
       elevation: 1316,
       point_value: null,
     });
+    service.onModuleDestroy();
+  });
+
+  it('retries intermittent empty DHM metadata and server errors before inserting a station', async () => {
+    const repository = createRepository();
+    const service = stationService(repository);
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response("<script>var river = '[]';</script>"))
+      .mockResolvedValueOnce(new Response('Temporarily unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response(stationPage(9001)));
+    vi.stubGlobal('fetch', fetch);
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await expect(service.addNewStation({ station_id: 9001 })).resolves.toMatchObject({
+      station_id: 9001, station_name: "Dhobi Khola at O'Brien",
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(repository.save).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Station metadata does not match'));
+    service.onModuleDestroy();
+  });
+
+  it('retries network failures when retrieving DHM metadata', async () => {
+    const repository = createRepository();
+    const service = stationService(repository);
+    const fetch = vi.fn()
+      .mockRejectedValueOnce(new Error('Connection reset'))
+      .mockResolvedValueOnce(new Response(stationPage(9001)));
+    vi.stubGlobal('fetch', fetch);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await expect(service.addNewStation({ station_id: 9001 })).resolves.toMatchObject({ station_id: 9001 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    service.onModuleDestroy();
+  });
+
+  it('does not insert invalid metadata after exhausting three attempts', async () => {
+    const repository = createRepository();
+    const service = stationService(repository);
+    const fetch = vi.fn(async () => new Response(stationPage(9002)));
+    vi.stubGlobal('fetch', fetch);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await expect(service.addNewStation({ station_id: 9001 })).rejects.toMatchObject({
+      status: 502, cause: expect.objectContaining({ message: 'Station metadata does not match the requested station.' }),
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(repository.save).not.toHaveBeenCalled();
+    service.onModuleDestroy();
+  });
+
+  it.each([404, 403])('does not retry a DHM HTTP %i response or insert a station', async (status) => {
+    const repository = createRepository();
+    const service = stationService(repository);
+    const fetch = vi.fn(async () => new Response('Unavailable', { status }));
+    vi.stubGlobal('fetch', fetch);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await expect(service.addNewStation({ station_id: 9001 })).rejects.toMatchObject({
+      status: status === 404 ? 404 : 503,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(repository.save).not.toHaveBeenCalled();
     service.onModuleDestroy();
   });
 
@@ -663,7 +857,7 @@ describe('hydrology stations', () => {
     };
     const repository = createRepository([storedStation(5047), storedStation(5080)]);
     const service = new StationService(
-      repository as unknown as Repository<DhmHydrologyStation>,
+      new StationRepository(repository as unknown as Repository<DhmHydrologyStation>),
       redis as unknown as RedisStore,
     );
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);

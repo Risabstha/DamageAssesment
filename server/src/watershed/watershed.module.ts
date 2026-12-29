@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { AnalysisService } from './analysis.service.js';
+import { LayerProcessService } from './layer-process.service.js';
 import { RiverStreamsService } from './river-streams.service.js';
 import { UploadService } from './upload.service.js';
 import { WatershedController } from './watershed.controller.js';
@@ -14,6 +15,7 @@ import { WatershedRepository } from './watershed.respository.js';
   controllers: [WatershedController],
   providers: [
     AnalysisService,
+    LayerProcessService,
     UploadService,
     RiverStreamsService,
     ReportsService,

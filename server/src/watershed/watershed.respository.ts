@@ -18,6 +18,7 @@ export interface AdminReportRow {
   user_email: string | null;
   name: string;
   area_km2: number;
+  geometry?: unknown;
   created_at: Date;
   updated_at: Date;
 }
@@ -73,6 +74,7 @@ export class WatershedRepository {
       .addSelect('owner.email', 'user_email')
       .addSelect('report.name', 'name')
       .addSelect('report.area_km2', 'area_km2')
+      .addSelect('report.geometry', 'geometry')
       .addSelect('report.created_at', 'created_at')
       .addSelect('report.updated_at', 'updated_at');
     if (email !== undefined) query.andWhere('owner.email = :email', { email });

@@ -82,9 +82,8 @@ describe('watershed map layers', () => {
     }
     population.close();
     // One more building than the display limit, 200 per row; the first has two parts.
-    const dataset = gdal.open(join(directory, 'buildings', 'osm_google_microsoft_buildings_NPL.fgb'), 'w', 'FlatGeobuf');
+    const dataset = gdal.open(join(directory, 'buildings', 'Nepal-building-footprint.fgb'), 'w', 'FlatGeobuf');
     const layer = dataset.layers.create('buildings', gdal.SpatialReference.fromProj4('+proj=longlat +datum=WGS84 +no_defs'), gdal.wkbMultiPolygon);
-    layer.fields.add(new gdal.FieldDefn('building', gdal.OFTString));
     for (let index = 0; index <= MAX_BUILDING_FOOTPRINTS; index++) {
       const west = 83 + (index % 200) * 0.0001 + 0.00000004, south = 28 + Math.floor(index / 200) * 0.0001;
       const feature = new gdal.Feature(layer);
@@ -92,7 +91,6 @@ describe('watershed map layers', () => {
         type: 'MultiPolygon',
         coordinates: index === 0 ? [square(west, south, 0.00002), square(west + 0.00003, south, 0.00002)] : [square(west, south, 0.00005)],
       }));
-      if (index % 2 === 0) feature.fields.set('building', 'house');
       layer.features.add(feature);
     }
     dataset.close();
@@ -118,10 +116,7 @@ describe('watershed map layers', () => {
 
   it('returns intersecting footprints and ward boundaries with rounded coordinates, apart from the statistics', () => {
     const { results, layers } = analysis.analyze(analysis.validate(nearby));
-    expect(results.buildings).toEqual({
-      total: 4,
-      by_type: expect.arrayContaining([{ type: 'house', count: 2 }, { type: 'unclassified', count: 2 }]),
-    });
+    expect(results.buildings).toEqual({ total: 4 });
     expect(results.wards).toMatchObject({ ward_count: 1 });
     expect(JSON.stringify(results)).not.toContain('MultiPolygon');
     if ('error' in layers.buildings || 'error' in layers.wards) throw new Error('Map layers failed.');
